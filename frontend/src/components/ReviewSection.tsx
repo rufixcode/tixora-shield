@@ -96,7 +96,7 @@ export function ReviewSection({ section, initialStatus, initialAssessment, focus
           <p className="text-sm text-amber-300">Create a record on the Assessments page to use this section.</p>
         )}
 
-      {section === "Reconnaissance" && sharedUser() && <PublicCheck />}
+      {section === "Reconnaissance" && sharedUser() && <PublicCheck assessments={assessments.records} onSaved={() => setReview(recentReview())} />}
       {canSave && (section === "Reconnaissance" || section === "Vulnerabilities") && (
         <form className={`${panel} space-y-3`} onSubmit={submit(async (form) => {
           const assessment = selectedAssessment(form);

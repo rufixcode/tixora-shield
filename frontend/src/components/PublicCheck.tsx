@@ -1,11 +1,48 @@
 import { useState, type FormEvent } from "react";
-import { checkPublicHomepage, type PublicCheckResult } from "./workspaceClient";
+import type { Assessment } from "./assessmentInventory";
+import { saveReview } from "./reviewData";
+import { checkPublicHomepage, workspaceIdentity, type PublicCheckResult } from "./workspaceClient";
 
-export function PublicCheck() {
+export function PublicCheck({ assessments, onSaved }: { assessments: Assessment[]; onSaved: () => void }) {
   const [url, setUrl] = useState("https://tixora-self.vercel.app");
   const [busy, setBusy] = useState(false);
   const [result, setResult] = useState<PublicCheckResult | null>(null);
   const [error, setError] = useState("");
+  const [saved, setSaved] = useState(false);
+  const [assessmentId, setAssessmentId] = useState("");
+  const [checkedUrl, setCheckedUrl] = useState("");
+  const matching = assessments.filter((item) => item.targetUrl.replace(/\/$/, "") === checkedUrl.replace(/\/$/, ""));
+  const destination = matching.find((item) => item.id === assessmentId)?.id ?? (matching.length === 1 ? matching[0].id : "");
+
+  async function save(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!result || !destination || busy || saved) return;
+    setBusy(true);
+    setError("");
+    const notes = [
+      `HEAD response from ${checkedUrl}`,
+      `Checked at ${result.checkedAt}`,
+      `HTTP ${result.status} · Redirect ${result.redirect ? "returned" : "not returned"}`,
+      ...result.headers.map(({ name, value }) => `${name}: ${value === null ? "Absent on this response" : value.length > 220 ? value.slice(0, 220) + " [truncated]" : value}`),
+    ].join("\n");
+    try {
+      await saveReview((data) => {
+        if (data.observations.some((item) => item.assessmentId === destination && item.notes === notes)) return {};
+        return {
+          observations: [{
+            id: crypto.randomUUID(), assessmentId: destination, asset: checkedUrl,
+            service: "HTTPS", source: "Public homepage check", notes,
+          }, ...data.observations],
+        };
+      }, "Saved public homepage observation");
+      setSaved(true);
+      onSaved();
+    } catch (failure) {
+      setError(failure instanceof Error ? failure.message : "The observation could not be saved.");
+    } finally {
+      setBusy(false);
+    }
+  }
 
   async function run(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -14,7 +51,13 @@ export function PublicCheck() {
     setError("");
     setResult(null);
     try {
-      setResult(await checkPublicHomepage(url.trim()));
+      const original = workspaceIdentity();
+      const homepage = new URL(url.trim()).href;
+      const response = await checkPublicHomepage(homepage);
+      if (workspaceIdentity() !== original) return;
+      setCheckedUrl(homepage);
+      setSaved(false);
+      setResult(response);
     } catch (failure) {
       setError(failure instanceof Error ? failure.message : "The check could not be completed.");
     } finally {
@@ -46,6 +89,21 @@ export function PublicCheck() {
               <dd className="break-all text-zinc-300">{value ?? "Absent on this response"}</dd>
             </div>)}
           </dl>
+          {matching.length > 0 ? (
+            <form className="mt-4 flex flex-wrap items-end gap-3" onSubmit={save}>
+              <label>
+                Assessment
+                <select required value={destination} disabled={busy}
+                  className="mt-1 block w-full rounded border border-zinc-700 bg-zinc-950 p-2"
+                  onChange={(event) => { setAssessmentId(event.target.value); setSaved(false); }}>
+                  <option value="">Choose an assessment</option>
+                  {matching.map((item) => <option key={item.id} value={item.id}>{item.title}</option>)}
+                </select>
+              </label>
+              <button className="primary" type="submit" disabled={busy || saved || !destination}>Save as observation</button>
+              {saved && <p role="status">Observation saved.</p>}
+            </form>
+          ) : <p className="mt-3 text-sm text-zinc-400">Create an assessment for this homepage to save the result.</p>}
         </div>
       )}
     </section>
