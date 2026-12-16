@@ -115,7 +115,7 @@ export function Analysis({initial,run,visit}:Props){
         {firstStep === "evidence" && <button className="secondary" onClick={() => visit("Vulnerabilities", selected)}>Add findings</button>}
       </div>}
     </section>
-    {!sample && !results && <details id="analysis-guide" className="tile" open={!ready}>
+    {!sample && !results && <details id="analysis-guide" className="tile">
       <summary className="cursor-pointer font-semibold">How to run an assessment</summary>
       <p className="mt-2">Run analysis uses records saved in Tixora Shield. To use a scanner report, import the file you already have.</p>
       <ol className="mt-4 list-decimal space-y-3 pl-6 text-sm">
