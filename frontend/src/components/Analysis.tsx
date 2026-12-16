@@ -1,5 +1,5 @@
 import {useState} from "react";
-import {ArrowRight, CheckCircle2, ChevronDown, Circle, FileDown, Play, Sparkles, TriangleAlert, Layers3, Clock3, ShieldCheck} from "lucide-react";
+import {ArrowRight, ChevronDown, FileDown, Play, Sparkles, TriangleAlert, Layers3, Clock3, ShieldCheck} from "lucide-react";
 import {loadAssessments} from "./assessmentInventory";
 import {loadInventory} from "./targetInventory";
 import {recentReview, riskScore, severities, type Finding} from "./reviewData";
@@ -45,10 +45,14 @@ export function Analysis({initial,run,visit}:Props){
   const ready=!!assessment && !!(findings.length+observations.length);
   const results=started && ready;
   const eligible=inventory.targets.some(t=>t.scope==="In scope" && t.authorization.trim() && (!t.expiresOn || t.expiresOn>=new Date().toISOString().slice(0,10)));
-  const steps=[
-    [eligible,"Register an approved target","Targets"],
-    [!!assessment,"Choose an assessment","Assessments"],
-    [ready,"Import results or record findings","Vulnerabilities"]
+  const assessmentPickerId = "workflow-assessment";
+  const firstStep = !eligible && !assessments.records.length
+    ? "target" : !assessments.records.length ? "assessment" : !assessment ? "select" : !ready ? "evidence" : "analysis";
+  const steps = [
+    { label: "Register a target", detail: "Add an authorization reference and mark the target In scope.", page: "Targets" },
+    { label: "Create an assessment", detail: "Choose the approved target and save your assessment.", page: "Assessments" },
+    { label: "Add findings", detail: "Record a finding manually or import a saved ZAP JSON report.", page: "Vulnerabilities" },
+    { label: "Add observations", detail: "Record an observation manually or import saved Nmap XML.", page: "Reconnaissance" },
   ] as const;
   function reset(id:string,preview=false){
     choose(id);setSample(preview);start(preview);setDraft("");fail("");setTab("Open");search("");limit("");
@@ -63,11 +67,10 @@ export function Analysis({initial,run,visit}:Props){
     && (!severity||x.severity===severity) && [x.title,x.category,x.affectedComponent,x.assignedTo,x.owasp].join(" ").toLowerCase().includes(query.trim().toLowerCase()));
   const done=assessments.records.filter(x=>x.status==="Completed").length;
   const counts=severities.map(s=>active.filter(x=>x.severity===s).length);
-  let angle=0;
-  const ring=counts.map((n,i)=>{
-    const left=angle;
-    angle+=360*n/Math.max(active.length,1);
-    return palette[i]+" "+left+"deg "+angle+"deg";
+  const ring = counts.map((count, index) => {
+    const previous = counts.slice(0, index).reduce((sum, value) => sum + value, 0);
+    const degreesPerFinding = 360 / Math.max(active.length, 1);
+    return `${palette[index]} ${previous * degreesPerFinding}deg ${(previous + count) * degreesPerFinding}deg`;
   }).join(",");
   return <div className="analysis">
     <div className="heading">
@@ -79,24 +82,40 @@ export function Analysis({initial,run,visit}:Props){
     {sample && <p role="status">Sample data only. These results are separate from your saved records.</p>}
     <section className="launch">
       <div className="flex-1 min-w-0">
-        <h3>{results?assessment.title:"Analyze assessment records"}</h3>
-        <p>{results?assessment.targetUrl+" · "+findings.length+" findings · "+observations.length+" observations":"Rank recorded findings and review evidence. No requests are sent to the target website."}</p>
+        <h3>{results ? assessment.title : "Start here"}</h3>
+        <p>{results
+          ? `${assessment.targetUrl} · ${findings.length} findings · ${observations.length} observations`
+          : "Set up an assessment, add evidence, then run analysis to prioritize your recorded findings."}</p>
       </div>
       {!sample && <div className="actions">
-        {assessments.records.length>0 && <select disabled={busy} aria-label="Choose assessment for analysis" value={selected} onChange={e=>reset(e.target.value)}>
-          <option value="">All assessments</option>{assessments.records.map(x=><option value={x.id} key={x.id}>{x.title} · {x.targetName}</option>)}
+        {assessments.records.length > 0 && <select id={assessmentPickerId} disabled={busy}
+          aria-label="Choose assessment for analysis" value={selected} onChange={event => reset(event.target.value)}>
+          <option value="">Choose an assessment</option>
+          {assessments.records.map(item => <option value={item.id} key={item.id}>{item.title} · {item.targetName}</option>)}
         </select>}
-        {!results && <button className="primary" onClick={()=>{start(true);if(!selected && assessments.records.length)document.querySelector<HTMLSelectElement>(".launch select")?.focus()}}><Play fill="currentColor"/>Run analysis</button>}
-        {results && <button className="secondary" disabled={busy} onClick={()=>reset(selected)}>Back to overview</button>}
+        {results ? <button className="secondary" disabled={busy} onClick={() => reset(selected)}>Back to overview</button>
+          : firstStep === "target" ? <button className="primary" onClick={() => visit("Targets")}><ArrowRight/>Register a target</button>
+          : firstStep === "assessment" ? <button className="primary" onClick={() => visit("Assessments")}><ArrowRight/>Create an assessment</button>
+          : firstStep === "select" ? <button className="primary" onClick={() => document.getElementById(assessmentPickerId)?.focus()}><ArrowRight/>Choose an assessment</button>
+          : firstStep === "evidence" ? <button className="primary" onClick={() => visit("Vulnerabilities", selected)}><ArrowRight/>Add findings</button>
+          : <button className="primary" onClick={() => start(true)}><Play fill="currentColor"/>Run analysis</button>}
       </div>}
     </section>
-    {!ready && !sample && (started||!assessments.records.length||selected) && <section className="tile">
-      <div className="heading"><h3>{!assessment && assessments.records.length?"Select one assessment above":started?"Prepare your analysis":"Get started"}</h3>
-      <button className="link" onClick={()=>reset(selected,true)}>Run sample analysis <ArrowRight/></button></div>
-      <div className="steps">{steps.map(([ok,label,page],i)=><button key={page} onClick={()=>visit(page,selected)} disabled={i===2&&!assessment}>
-        {ok?<CheckCircle2 color="#4ce4bd"/>:<Circle/>}<span><small>STEP 0{i+1}</small>{label}</span><ArrowRight/></button>)}</div>
-      {assessment && <button className="link mt-4" onClick={()=>visit("Reconnaissance",selected)}>Import saved Nmap observations <ArrowRight/></button>}
-    </section>}
+    {!sample && !results && <details className="tile" open={!ready}>
+      <summary className="cursor-pointer font-semibold">How to run an assessment</summary>
+      <p className="mt-2">Run analysis uses records saved in Tixora Shield. To use a scanner report, import the file you already have.</p>
+      <ol className="mt-4 list-decimal space-y-3 pl-6 text-sm">
+        {steps.map(({ label, detail, page }) => <li key={page}>
+          <button className="link" onClick={() => visit(page, selected)}>{label} <ArrowRight/></button>
+          <p>{detail}</p>
+        </li>)}
+        <li>Return to the Dashboard, choose the assessment, and click <strong>Run analysis</strong>.</li>
+        <li><button className="link" onClick={() => visit("Reports", selected)}>Export a report <ArrowRight/></button>
+          <p>Review and confirm findings before downloading the report.</p>
+        </li>
+      </ol>
+      {!sharedUser() && <button className="link mt-4" onClick={() => reset(selected, true)}>Run sample analysis <ArrowRight/></button>}
+    </details>}
     <div className="metrics">{metrics.map(([Icon,label,count,key,color])=><button key={key} className="tile" aria-pressed={tab===key} onClick={()=>{setTab(key);limit("");search("");document.getElementById("queue")?.scrollIntoView({block:"start"})}}>
       <Icon color={color}/><strong>{count}</strong><span>{label}</span></button>)}</div>
     <div className="panels">

@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { ShieldCheck, LayoutDashboard, Globe, ClipboardList, Radar, TriangleAlert, Sparkles, Files, History, PanelLeft, Play, Settings2 } from "lucide-react";
+import { ShieldCheck, LayoutDashboard, Globe, ClipboardList, Radar, TriangleAlert, Sparkles, Files, History, PanelLeft, ArrowRight, Settings2 } from "lucide-react";
 import { apiUrl, sharedUser, inDemo, toggleDemo } from "./components/workspaceClient";
 import { WorkspaceAccess } from "./components/WorkspaceAccess";
 import { Targets } from "./components/Targets";
@@ -43,7 +43,7 @@ export default function App() {
   return <main className="min-h-screen text-zinc-100 md:flex">
     <aside className={"border-r border-zinc-800 bg-zinc-900/70 p-4 md:sticky md:top-0 md:h-screen md:shrink-0 md:overflow-y-auto "+(compact?"md:w-20":"md:w-60")}>
       <div className="mb-6 flex items-center gap-2 px-2 pt-2 text-emerald-300"><ShieldCheck size={27}/><h1 className={"text-xl font-bold tracking-tight "+(compact?"md:hidden":"")}>Tixora Shield</h1></div>
-      {page!=="Dashboard" && <button className="primary mb-4 w-full" aria-label="Run analysis" onClick={()=>navigate("Dashboard",filter,"","",true)}><Play size={16}/><span className={compact?"md:hidden":""}>Run analysis</span></button>}
+      {page!=="Dashboard" && <button className="primary mb-4 w-full" aria-label="Assessment workflow" onClick={()=>navigate("Dashboard",filter)}><ArrowRight size={16}/><span className={compact?"md:hidden":""}>Assessment workflow</span></button>}
       <nav className="grid grid-cols-2 gap-1 md:grid-cols-1" aria-label="Main navigation">
         {(Object.keys(icons) as Section[]).map(name=>{
           const Icon=icons[name];
