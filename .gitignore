@@ -24,3 +24,6 @@ Thumbs.db
 scanner/results/
 scanner/evidence/
 '@ | Set-Content .gitignore
+.shield-local/
+/Jarvis-prototype/
+/ollama/

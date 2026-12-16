@@ -4,7 +4,8 @@
   "description": "",
   "main": "index.js",
   "scripts": {
-    "test": "echo \"Error: no test specified\" && exit 1",
+    "test": "npm run build && node --test ../tests/workspace.test.cjs ../tests/localAI.test.cjs",
+    "ai:check": "node check-ai.cjs",
     "dev": "tsx watch src/app.ts",
     "build": "tsc",
     "start": "node dist/app.js",

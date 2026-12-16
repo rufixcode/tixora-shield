@@ -1,0 +1,97 @@
+const { chromium } = require("playwright");
+const assert = require("node:assert/strict");
+const fs = require("node:fs/promises");
+(async () => {
+  const browser = await chromium.launch({ channel: "chrome" });
+  const page = await browser.newPage();
+  page.setDefaultTimeout(6000);
+  const click = name => page.getByText(name, { exact: true }).first().click();
+  const field = name => page.locator('[name="' + name + '"]').first();
+  try {
+    if (process.env.OFFLINE_TEST) await page.route("http://127.0.0.1:3000/**", async route => {
+      const pathname = new URL(route.request().url()).pathname;
+      if (pathname === "/") return route.fulfill({path:"frontend/dist/index.html"});
+      if (/^\/assets\/[\w.-]+$/.test(pathname)) return route.fulfill({path:"frontend/dist"+pathname});
+      return route.abort();
+    });
+    await page.goto(process.env.TEST_URL || "http://127.0.0.1:3000");
+    await page.setViewportSize({width:390,height:844});
+    assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
+    await page.setViewportSize({width:1350,height:850});
+    await click("Try demo");
+    await page.getByText("Opened synthetic demo").waitFor();
+    await click("Exit demo");
+    await click("Targets");
+    await page.getByText("No targets registered.").waitFor();
+    await click("Add target");
+    assert.equal(await page.locator("form:visible :is(input,select,textarea)").count(), 1);
+    await page.getByLabel("Website URL").fill("https://demo.invalid");
+    await click("Save target");
+    await page.getByText("https://demo.invalid/",{exact:true}).waitFor();
+    await page.getByRole("button",{name:"Edit demo.invalid"}).click();
+    for (const [i,value] of ["Demo","https://demo.invalid","QA","Test","AUTH-1"].entries())
+      await page.locator("form input:visible").nth(i).fill(value);
+    await page.locator("form select").first().selectOption({label:"In scope"});
+    await click("Save target");
+    await click("Assessments");
+    await click("New assessment");
+    await page.locator("form input:visible").first().fill("Demo assessment");
+    await page.locator("form select").first().selectOption({index:1});
+    await click("Save assessment");
+    const importFile = async (name, content) => {
+      await field("assessment").selectOption({index:1});
+      await field("resultFile").setInputFiles({name, mimeType:"application/octet-stream", buffer:Buffer.from(content)});
+      await click("Import results");
+      await page.getByText("Saved.",{exact:true}).waitFor();
+    };
+    await click("Reconnaissance");
+    await importFile("demo.xml", '<nmaprun><host><address addr="192.0.2.1"/><ports><port portid="443" protocol="tcp"><state state="open"/><service name="https"/></port></ports></host></nmaprun>');
+    await page.getByText(/192\.0\.2\.1/).first().waitFor();
+    await click("Vulnerabilities");
+    await importFile("demo.json", JSON.stringify({site:[{alerts:[{alert:"Unverified sample", riskcode:"1",cweid:"79"}]}]}));
+    await page.getByText("Unverified sample",{exact:true}).waitFor();
+    const form = page.locator("form").filter({has:page.locator("[name=title]")});
+    await form.locator("select").first().selectOption({index:1});
+    await field("title").fill("Demo finding");
+    await field("evidence").fill("Synthetic evidence");
+    await click("Save finding");
+    await page.getByText("Demo finding",{exact:true}).waitFor();
+    await click("Review finding");
+    await field("verdict").selectOption("Confirmed");
+    await field("impact").selectOption("High");
+    await field("review").fill("Checked by QA");
+    await click("Save verdict");
+    await page.reload();
+    await click("Reports");
+    await field("assessment").selectOption({index:1});
+    await field("format").selectOption("json");
+    const download = page.waitForEvent("download");
+    await click("Download report");
+    const report = JSON.parse(await fs.readFile(await (await download).path(),"utf8"));
+    assert.equal(report.confirmedFindings.length,1);
+    assert.equal(report.confirmedFindings[0].impact,"High");
+    assert.equal(report.confirmedFindings[0].review,"Checked by QA");
+    await field("assessment").selectOption({index:1});
+    await field("format").selectOption("html");
+    const printable = page.waitForEvent("download");
+    await click("Download report");
+    const html = await fs.readFile(await (await printable).path(),"utf8");
+    assert.ok(html.includes("Demo finding") && html.includes("Impact: High") && !html.includes("Unverified sample"));
+    await field("assessment").selectOption({index:1});
+    await field("format").selectOption("pdf");
+    await field("summary").fill("Reviewed summary ".repeat(140));
+    const pdf = page.waitForEvent("download");
+    await click("Download report");
+    const file = await (await pdf).path();
+    const bytes = await fs.readFile(file);
+    assert.equal(bytes.subarray(0,5).toString(),"%PDF-");
+    if (process.env.PDF_CHECK) await fs.copyFile(file,process.env.PDF_CHECK);
+    await click("Audit Logs");
+    await page.getByText("Imported ZAP alerts",{exact:true}).waitFor();
+    console.log("Browser workflow passed");
+  } catch (error) {
+    console.error((await page.locator("body").innerText()).slice(-550));
+    throw error;
+  } finally { await browser.close(); }
+})().catch(error => { console.error(error); process.exitCode=1; });
+

@@ -17,3 +17,18 @@ body {
   min-width: 320px;
   min-height: 100vh;
 }
+body { background:radial-gradient(ellipse at top right,#102421 0,transparent 48%),#090a0e; }
+button:not(:disabled),select {cursor:pointer}
+button:disabled {cursor:not-allowed}
+button, input, textarea, select {transition:background-color .15s,border-color .15s}
+:focus-visible {outline:2px solid #45d4b4;outline-offset:3px}
+.tile {padding:clamp(1rem,2vw,1.5rem);background:#17181ded;border:1px solid #2d3036;border-radius:1rem;min-width:0}
+.tile h3 {font-weight:600;letter-spacing:-.02em}
+.badge {padding:.2rem .55rem;border-radius:2rem;background:#2c3039;color:#cbd5e1}
+[data-risk=Critical] {background:#491828;color:#fda4af}
+[data-risk=High] {background:#482413;color:#fdba74}
+[data-risk=Medium] {background:#443212;color:#fcd34d}
+[data-risk=Low] {background:#172d4c;color:#93c5fd}
+.bg-violet-600 {background:#087964}
+.text-violet-300 {color:#5ee5c4}
+[role=alert],[role=status] {padding:.8rem;border-radius:.6rem;background:#20232a;overflow-wrap:anywhere}

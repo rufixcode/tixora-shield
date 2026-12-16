@@ -7,11 +7,67 @@ datasource db {
   url      = env("DATABASE_URL")
 }
 
+model Session {
+  digest String @id @db.Char(64)
+  userId String
+  expires DateTime
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+  @@index([expires])
+}
+
 model User {
+  sessions Session[]
   id        String   @id @default(cuid())
   email     String   @unique
   password  String
   role      String   @default("ASSESSOR")
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
+}
+model Workspace {
+  id       Int @id
+  revision Int @default(0)
+}
+
+model Target {
+  id          String @id
+  record      Json
+  assessments Assessment[]
+}
+
+model Assessment {
+  id           String @id
+  targetId     String
+  target       Target @relation(fields: [targetId], references: [id])
+  record       Json
+  observations Observation[]
+  findings     Finding[]
+
+  @@index([targetId])
+}
+
+model Observation {
+  id           String @id
+  assessmentId String
+  assessment   Assessment @relation(fields: [assessmentId], references: [id])
+  record       Json
+
+  @@index([assessmentId])
+}
+
+model Finding {
+  id           String @id
+  assessmentId String
+  assessment   Assessment @relation(fields: [assessmentId], references: [id])
+  record       Json
+
+  @@index([assessmentId])
+}
+
+model AuditEvent {
+  id       Int      @id @default(autoincrement())
+  date     DateTime
+  actor    String
+  recordId String
+  action   String
 }
