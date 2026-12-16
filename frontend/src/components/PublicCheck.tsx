@@ -23,9 +23,9 @@ export function PublicCheck() {
   }
 
   return (
-    <section className="tile">
-      <h3>Public-facing check</h3>
-      <p className="muted mt-2">Check the Tixora homepage status, redirect, and selected response headers. Deep review stays in your assessment.</p>
+    <section className="rounded-xl border border-zinc-800 bg-zinc-900/70 p-5">
+      <h3 className="font-medium">Public-facing check</h3>
+      <p className="mt-2 text-sm text-zinc-400">Check the Tixora homepage status, redirect, and selected response headers. Deep review stays in your assessment.</p>
       <form onSubmit={run} className="mt-4 flex flex-wrap items-end gap-3">
         <label className="min-w-0 flex-1">
           Homepage URL
@@ -39,7 +39,7 @@ export function PublicCheck() {
       {result && (
         <div className="mt-4">
           <p role="status">HTTPS response received · HTTP {result.status}{result.redirect ? " · Redirect returned" : ""}</p>
-          <p className="muted text-sm">Checked {new Date(result.checkedAt).toLocaleString()}. Header presence alone does not establish security.</p>
+          <p className="text-sm text-zinc-400">Checked {new Date(result.checkedAt).toLocaleString()}. Header presence alone does not establish security.</p>
           <dl className="mt-3 space-y-2 text-sm">
             {result.headers.map(({ name, value }) => <div key={name}>
               <dt className="font-medium">{name}</dt>

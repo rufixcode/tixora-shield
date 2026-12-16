@@ -1,4 +1,3 @@
-import { PublicCheck } from "./PublicCheck";
 import {useState} from "react";
 import {ArrowRight, ChevronDown, FileDown, Play, Sparkles, TriangleAlert, Layers3, Clock3, ShieldCheck} from "lucide-react";
 import {loadAssessments} from "./assessmentInventory";
@@ -88,7 +87,6 @@ export function Analysis({initial,run,visit}:Props){
       {sample && <button className="secondary" onClick={()=>reset(selected)}>Exit preview</button>}
     </div>
     {sample && <p role="status">Sample data only. These results are separate from your saved records.</p>}
-    {sharedUser() && !sample && !results && <PublicCheck />}
     <section className="launch">
       <div className="flex-1 min-w-0">
         <h3>{results ? assessment.title : "Start here"}</h3>

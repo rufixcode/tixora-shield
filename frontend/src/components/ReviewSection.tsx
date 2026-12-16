@@ -1,3 +1,4 @@
+import { PublicCheck } from "./PublicCheck";
 import { downloadReport } from './reportExport';
 import { importNmap, importZap } from './defensiveImports';
 import { executiveSummary, workspaceIdentity, auditReport, generateDraft, sharedUser } from './workspaceClient';
@@ -95,6 +96,7 @@ export function ReviewSection({ section, initialStatus, initialAssessment, focus
           <p className="text-sm text-amber-300">Create a record on the Assessments page to use this section.</p>
         )}
 
+      {section === "Reconnaissance" && sharedUser() && <PublicCheck />}
       {canSave && (section === "Reconnaissance" || section === "Vulnerabilities") && (
         <form className={`${panel} space-y-3`} onSubmit={submit(async (form) => {
           const assessment = selectedAssessment(form);
