@@ -3,6 +3,7 @@ const assert=require("node:assert/strict");
 const {EventEmitter}=require("node:events");
 const ai=require("../backend/dist/localAI");
 test("Qwen chat adapter uses one authenticated local server and extracts only the final answer",async t=>{
+  process.env.SHIELD_AI_PROVIDER="local";
   delete process.env.SHIELD_OLLAMA_MODEL;
   process.env.SHIELD_LLAMA_SERVER=process.execPath;
   const fs=require("node:fs");
@@ -36,4 +37,27 @@ test("Qwen chat adapter uses one authenticated local server and extracts only th
   assert.equal(starts,1);
   server.kill();
   assert.equal(ai.aiStatus().state,"On demand");
+});
+
+test("Groq keeps credentials out of status and rejects incomplete drafts",async t=>{
+  process.env.SHIELD_AI_PROVIDER="groq";
+  process.env.GROQ_API_KEY="synthetic-secret";
+  process.env.SHIELD_LOCAL_FALLBACK="false";
+  assert.ok(!JSON.stringify(ai.aiStatus()).includes("synthetic-secret"));
+  let status=200, reason="stop";
+  t.mock.method(global,"fetch",async(url,opts)=>{
+    assert.equal(url,"https://api.groq.com/openai/v1/chat/completions");
+    assert.equal(opts.headers.Authorization,"Bearer synthetic-secret");
+    assert.equal(opts.redirect,"error");
+    assert.deepEqual(JSON.parse(opts.body).messages,[{role:"user",content:"Synthetic summary"}]);
+    return Response.json({choices:[{finish_reason:reason,message:{content:"Summary"}}]},{status});
+  });
+  const run=()=>ai.generate("Synthetic summary");
+  assert.equal(await run(),"Summary");
+  reason="length";
+  await assert.rejects(run,/incomplete/);
+  status=429;
+  await assert.rejects(run,/limit/);
+  status=401;
+  await assert.rejects(run,/denied/);
 });

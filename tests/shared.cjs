@@ -1,3 +1,4 @@
+process.env.SHIELD_AI_PROVIDER="local";
 const assert=require("node:assert/strict");
 const {randomUUID}=require("node:crypto");
 const {PrismaClient}=require("../backend/node_modules/@prisma/client");

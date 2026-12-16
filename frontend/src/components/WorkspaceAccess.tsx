@@ -54,9 +54,9 @@ export function WorkspaceAccess({ onChange }: { onChange: () => void }) {
         <>
           <p className="break-all text-zinc-400">{email} · {currentWorkspace()?.role}</p>
           <div className="tile space-y-2">
-            <h3>Local AI</h3><p>{ai || "Checking…"}</p>
+            <h3>AI provider</h3><p>{ai || "Checking…"}</p>
             {ai.includes("llama-server missing") && <p>Place the llama.cpp runtime including its DLLs in Jarvis-prototype/llama or configure SHIELD_LLAMA_SERVER.</p>}
-            <p className="text-zinc-400">Drafts use only severity counts or a CWE and severity. The first request may take a minute.</p>
+            <p className="text-zinc-400">{ai.startsWith("Groq") ? "Groq receives only severity counts or a CWE and severity. Evidence stays out of AI requests." : "Local drafts use only severity counts or a CWE and severity. The first request may take a minute."}</p>
           </div>
           {currentWorkspace()?.role === "ADMIN" && <form className="tile space-y-4" onSubmit={event=>{
             event.preventDefault();

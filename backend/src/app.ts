@@ -1,4 +1,4 @@
-import { aiStatus, generate } from "./localAI";
+import { aiStatus, generate, CloudError } from "./localAI";
 import "dotenv/config";
 import path from "node:path";
 import express from "express";
@@ -147,6 +147,7 @@ app.post("/api/analysis", async (req, res) => {
           : parsed.success ? `For ${parsed.data.cwe} with recorded severity ${parsed.data.severity}, ${parsed.data.mode === "explanation" ? "explain the weakness, possible business impact and reasons a report may be a false positive." : "summarize risk factors and recommend prioritized defensive remediation. Leave final severity to the assessor."} Do not provide exploitation steps, payloads, or claims about a specific system. Keep it under 200 words.` : "";
     return res.json({draft:await generate(prompt)});
   } catch (error) {
+    if(error instanceof CloudError) return res.status(error.status).json({error:error.message});
     if(error instanceof Error && error.message === "AI busy") return res.status(429).json({error:"Another draft is running. Try again shortly."});
     const status=aiStatus();
     if(status.state.includes("missing")) return res.status(503).json({error:status.state+". Check the local AI setup in Settings."});

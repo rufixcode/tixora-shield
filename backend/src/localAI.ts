@@ -30,7 +30,36 @@ function binary() {
 function hasWeights() {
   return existsSync(model) && statSync(model).size===2497280256;
 }
+const cloudEnabled = () => process.env.SHIELD_AI_PROVIDER === "groq" ||
+  (!process.env.SHIELD_AI_PROVIDER && !!process.env.GROQ_API_KEY?.trim());
+const cloudModel = () => process.env.GROQ_MODEL?.trim() || "openai/gpt-oss-120b";
+export class CloudError extends Error {
+  constructor(public status:number, message:string) { super(message); }
+}
+
+async function cloudDraft(prompt:string) {
+  const token = process.env.GROQ_API_KEY?.trim();
+  if (!token) throw new CloudError(503,"Groq API key missing on the server.");
+  const model = cloudModel();
+  const response = await fetch("https://api.groq.com/openai/v1/chat/completions", {
+    method:"POST", redirect:"error", signal:AbortSignal.timeout(45000),
+    headers:{"Content-Type":"application/json",Authorization:"Bearer "+token},
+    body:JSON.stringify({model,stream:false,max_completion_tokens:1200,
+      ...(model.startsWith("openai/gpt-oss-") ? {reasoning_effort:"low"} : {}),
+      messages:[{role:"user",content:prompt}]})
+  });
+  if (response.status===429) throw new CloudError(429,"Groq usage limit reached. Try later or enter notes manually.");
+  if ([401,403].includes(response.status)) throw new CloudError(503,"Groq access denied. Check the server API key.");
+  if (!response.ok) throw new CloudError(502,"Groq request failed. Check the configured model.");
+  const choice = (await response.json())?.choices?.[0];
+  const answer = z.string().trim().min(1).safeParse(choice?.message?.content);
+  if (!answer.success || choice.finish_reason !== "stop" || answer.data.length>3000)
+    throw new CloudError(502,"Groq returned an incomplete draft. Try again.");
+  return answer.data;
+}
+
 export function aiStatus() {
+  if (cloudEnabled()) return {provider:"Groq · "+cloudModel(), state:!process.env.GROQ_API_KEY?.trim()?"API key missing":busy?"Generating":"Configured"};
   if (process.env.SHIELD_OLLAMA_MODEL) return {provider:"Ollama",state:busy?"Generating":"Configured"};
   const state = !hasWeights() ? "Model missing" : !binary() ? "llama-server missing" :
     busy ? ready ? "Generating" : "Starting" : ready ? "Running" : "On demand";
@@ -75,7 +104,16 @@ export async function generate(prompt:string) {
   busy=true;
   clearTimeout(idle);
   try {
-    const ollama=process.env.SHIELD_OLLAMA_MODEL;
+    if (cloudEnabled()) {
+      try {return await cloudDraft(prompt)}
+      catch(error) {
+        if (process.env.SHIELD_LOCAL_FALLBACK !== "true" || !hasWeights() || !binary()) {
+          if(error instanceof CloudError) throw error;
+          throw new CloudError(502,"Cannot reach Groq. Try later or enter notes manually.");
+        }
+      }
+    }
+    const ollama=cloudEnabled()?undefined:process.env.SHIELD_OLLAMA_MODEL;
     if(!ollama) await start();
     const response=await fetch(ollama ? "http://127.0.0.1:11434/api/generate" : address+"/v1/chat/completions",{
       method:"POST",redirect:"error",signal:AbortSignal.timeout(150000),
