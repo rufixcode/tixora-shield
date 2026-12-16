@@ -97,6 +97,40 @@ app.post("/api/users", async (req, res) => {
   }
 });
 
+app.post("/api/public-check", async (req, res) => {
+  const target = "https://tixora-self.vercel.app/";
+  let submitted: string;
+  try {
+    submitted = new URL(z.string().trim().max(2048).parse(req.body?.url)).href;
+  } catch {
+    return res.status(400).json({ error: "Enter the full Tixora homepage URL." });
+  }
+
+  if (submitted !== target) {
+    return res.status(400).json({ error: "Quick check is configured for https://tixora-self.vercel.app/." });
+  }
+
+  try {
+    const response = await fetch(target, {
+      method: "HEAD",
+      redirect: "manual",
+      signal: AbortSignal.timeout(8000),
+    });
+    const names = [
+      "content-type", "strict-transport-security", "content-security-policy",
+      "x-content-type-options", "x-frame-options", "referrer-policy",
+    ];
+    return res.json({
+      status: response.status,
+      redirect: response.status >= 300 && response.status < 400 && response.headers.has("location"),
+      headers: names.map((name) => ({ name, value: response.headers.get(name) })),
+      checkedAt: new Date().toISOString(),
+    });
+  } catch {
+    return res.status(502).json({ error: "The API could not reach the Tixora homepage over HTTPS. Try again later." });
+  }
+});
+
 app.get("/api/workspace", async (_req, res) => {
   return res.json(await getWorkspace(db));
 });

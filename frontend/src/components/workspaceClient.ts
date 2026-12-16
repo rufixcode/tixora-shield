@@ -186,3 +186,17 @@ export async function generateDraft(cwe: string, severity: string, mode: string)
 export function checkAI() {
   return request<{provider:string;state:string}>("ai-status",{},session?.token);
 }
+
+export type PublicCheckResult = {
+  status: number;
+  redirect: boolean;
+  checkedAt: string;
+  headers: { name: string; value: string | null }[];
+};
+
+export function checkPublicHomepage(url: string) {
+  if (!session) throw new Error("Sign in to run a public check.");
+  return request<PublicCheckResult>("public-check", {
+    method: "POST", body: JSON.stringify({ url }),
+  }, session.token);
+}

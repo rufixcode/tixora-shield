@@ -1,3 +1,4 @@
+import { PublicCheck } from "./PublicCheck";
 import {useState} from "react";
 import {ArrowRight, ChevronDown, FileDown, Play, Sparkles, TriangleAlert, Layers3, Clock3, ShieldCheck} from "lucide-react";
 import {loadAssessments} from "./assessmentInventory";
@@ -48,6 +49,13 @@ export function Analysis({initial,run,visit}:Props){
   const assessmentPickerId = "workflow-assessment";
   const firstStep = !eligible && !assessments.records.length
     ? "target" : !assessments.records.length ? "assessment" : !assessment ? "select" : !ready ? "evidence" : "analysis";
+  const nextStep = {
+    target: "Register an in-scope target with an authorization reference to get started.",
+    assessment: "Create an assessment for your approved target.",
+    select: "Choose an assessment from the list.",
+    evidence: "Add at least one finding or observation to this assessment.",
+    analysis: "This assessment is ready to analyze.",
+  }[firstStep];
   const steps = [
     { label: "Register a target", detail: "Add an authorization reference and mark the target In scope.", page: "Targets" },
     { label: "Create an assessment", detail: "Choose the approved target and save your assessment.", page: "Assessments" },
@@ -75,17 +83,19 @@ export function Analysis({initial,run,visit}:Props){
   return <div className="analysis">
     <div className="heading">
       <div><div className="eyebrow">{sample?"Synthetic preview":results?"Assessment review":"Workspace overview"}</div>
-      <h2>{results?"Analysis results":started?"Run analysis":"Dashboard"}</h2></div>
+      <h2>{results?"Analysis results":"Dashboard"}</h2></div>
       {results && !sample && <button className="primary" onClick={()=>visit("Reports",selected)}><FileDown/>Export report</button>}
       {sample && <button className="secondary" onClick={()=>reset(selected)}>Exit preview</button>}
     </div>
     {sample && <p role="status">Sample data only. These results are separate from your saved records.</p>}
+    {sharedUser() && !sample && !results && <PublicCheck />}
     <section className="launch">
       <div className="flex-1 min-w-0">
         <h3>{results ? assessment.title : "Start here"}</h3>
         <p>{results
           ? `${assessment.targetUrl} · ${findings.length} findings · ${observations.length} observations`
           : "Set up an assessment, add evidence, then run analysis to prioritize your recorded findings."}</p>
+        {!sample && !results && <p role="status" className="mt-2 font-medium">{nextStep}</p>}
       </div>
       {!sample && <div className="actions">
         {assessments.records.length > 0 && <select id={assessmentPickerId} disabled={busy}
@@ -94,14 +104,20 @@ export function Analysis({initial,run,visit}:Props){
           {assessments.records.map(item => <option value={item.id} key={item.id}>{item.title} · {item.targetName}</option>)}
         </select>}
         {results ? <button className="secondary" disabled={busy} onClick={() => reset(selected)}>Back to overview</button>
-          : firstStep === "target" ? <button className="primary" onClick={() => visit("Targets")}><ArrowRight/>Register a target</button>
-          : firstStep === "assessment" ? <button className="primary" onClick={() => visit("Assessments")}><ArrowRight/>Create an assessment</button>
-          : firstStep === "select" ? <button className="primary" onClick={() => document.getElementById(assessmentPickerId)?.focus()}><ArrowRight/>Choose an assessment</button>
-          : firstStep === "evidence" ? <button className="primary" onClick={() => visit("Vulnerabilities", selected)}><ArrowRight/>Add findings</button>
-          : <button className="primary" onClick={() => start(true)}><Play fill="currentColor"/>Run analysis</button>}
+          : <button className="primary" disabled={busy} onClick={() => {
+              if (!ready) {
+                if (firstStep === "select") document.getElementById(assessmentPickerId)?.focus();
+                document.getElementById("analysis-guide")?.setAttribute("open", "");
+                return;
+              }
+              start(true);
+            }}><Play fill="currentColor"/>Run analysis</button>}
+        {firstStep === "target" && <button className="secondary" onClick={() => visit("Targets")}>Register a target</button>}
+        {firstStep === "assessment" && <button className="secondary" onClick={() => visit("Assessments")}>Create an assessment</button>}
+        {firstStep === "evidence" && <button className="secondary" onClick={() => visit("Vulnerabilities", selected)}>Add findings</button>}
       </div>}
     </section>
-    {!sample && !results && <details className="tile" open={!ready}>
+    {!sample && !results && <details id="analysis-guide" className="tile" open={!ready}>
       <summary className="cursor-pointer font-semibold">How to run an assessment</summary>
       <p className="mt-2">Run analysis uses records saved in Tixora Shield. To use a scanner report, import the file you already have.</p>
       <ol className="mt-4 list-decimal space-y-3 pl-6 text-sm">
