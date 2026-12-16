@@ -7,7 +7,7 @@ import { loadAssessments, statuses, storageKey, type Assessment, type Status } f
 const inputClass = "mt-1 block w-full rounded-md border border-zinc-700 bg-zinc-950 px-3 py-2 text-sm";
 const buttonClass = "rounded-md bg-violet-600 px-3 py-2 text-sm font-medium text-white disabled:opacity-50";
 
-export function Assessments() {
+export function Assessments({onRun}:{onRun:(id:string)=>void}) {
   const [history, setHistory] = useState(() => loadAssessments());
   const [inventory] = useState(() => loadInventory());
   const [draft, setDraft] = useState<Assessment | null>(null);
@@ -197,7 +197,8 @@ export function Assessments() {
                   <p className="text-sm text-zinc-400">Authorization reference at creation: {record.authorization}</p>
                   {record.notes && <p className="mt-2 whitespace-pre-wrap text-sm text-zinc-300">{record.notes}</p>}
                 </div>
-                <div className="flex items-start gap-3 text-sm">
+                <div className="flex flex-wrap items-start gap-3 text-sm">
+                  <button type="button" disabled={!!draft} className="primary" onClick={()=>onRun(record.id)}>Run analysis</button>
                   <span className="rounded-full bg-zinc-800 px-3 py-1">{record.status}</span>
                   <button type="button" aria-label={`Edit ${record.title}`} disabled={Boolean(draft)}
                     className="px-2 py-1 text-violet-300 disabled:opacity-50" onClick={() => edit(record)}>

@@ -61,6 +61,8 @@ const server=app.listen(0,"127.0.0.1",async()=>{
         await page.locator("[name=email]").fill(email);
         await page.locator("[name=password]").fill(password);
         await page.locator("button[type=submit]").click();
+        await page.getByRole("button",{name:"Run analysis",exact:true}).waitFor();
+        await page.getByRole("button",{name:"Settings"}).click();
         await page.getByText("Create assessor account").waitFor();
         await page.getByRole("button",{name:"Targets"}).click();
         await page.getByText("https://"+id+".invalid/",{exact:true}).waitFor();

@@ -86,6 +86,10 @@ export function inDemo() { return demo !== null; }
 export function toggleDemo() {
   if (session) throw new Error("Sign out before opening the demo.");
   if (demo) { demo=null; return; }
+  const {target,assessment,review}=sampleRecords();
+  demo=new Map([[targetKey,JSON.stringify([target])],[assessmentKey,JSON.stringify([assessment])],[reviewKey,JSON.stringify(review)]]);
+}
+export function sampleRecords(){
   const target:Target = {id:"sample-site",name:"Demo cinema",url:"https://cinema.example.invalid/",
     owner:"Training team",environment:"Simulation",authorization:"Synthetic example only",scope:"In scope"};
   const assessment:Assessment = {id:"sample-review",title:"Demo · Booking review",targetId:target.id,
@@ -104,7 +108,7 @@ export function toggleDemo() {
         retest:"Owner now present in sample register.",remediation:"Assign a policy owner."}
     ],activity:[{action:"Opened synthetic demo",date:new Date().toISOString()}]
   };
-  demo=new Map([[targetKey,JSON.stringify([target])],[assessmentKey,JSON.stringify([assessment])],[reviewKey,JSON.stringify(review)]]);
+  return {target,assessment,review};
 }
 
 export function readRecords(key: string, browserOnly = false) {

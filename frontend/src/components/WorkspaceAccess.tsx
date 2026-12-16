@@ -4,7 +4,7 @@ import { loadInventory } from "./targetInventory";
 import { readReview } from "./reviewData";
 import { checkAI, addAssessor, currentWorkspace, importBrowserRecords, reloadWorkspace, sharedUser, signIn, signOut } from "./workspaceClient";
 
-export function WorkspaceAccess({ onChange }: { onChange: () => void }) {
+export function WorkspaceAccess({ onChange,onLogin }: { onChange: () => void; onLogin:()=>void }) {
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState("");
   const [error, setError] = useState("");
@@ -44,6 +44,7 @@ export function WorkspaceAccess({ onChange }: { onChange: () => void }) {
     void run(async () => {
       await signIn(String(data.get("email")).trim(), String(data.get("password")));
       form.reset();
+      onLogin();
     }, "Shared workspace loaded.");
   }
 

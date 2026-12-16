@@ -1,0 +1,161 @@
+import {useState} from "react";
+import {ArrowRight, CheckCircle2, ChevronDown, Circle, FileDown, Play, Sparkles, TriangleAlert, Layers3, Clock3, ShieldCheck} from "lucide-react";
+import {loadAssessments} from "./assessmentInventory";
+import {loadInventory} from "./targetInventory";
+import {recentReview, riskScore, severities, type Finding} from "./reviewData";
+import {executiveSummary, sampleRecords, sharedUser} from "./workspaceClient";
+
+type Destination = "Targets"|"Assessments"|"Reconnaissance"|"Vulnerabilities"|"Reports"|"AI Analysis"|"Audit Logs";
+type Props = {initial:string; run:boolean; visit:(page:Destination,id?:string,status?:string,focus?:string)=>void};
+const palette=["#ff6886","#ff995e","#f7ce62","#66b5fb","#9b9db5"];
+function rank(a:Finding,b:Finding) {
+  return severities.indexOf(a.severity)-severities.indexOf(b.severity) || (riskScore(b)||0)-(riskScore(a)||0);
+}
+function remaining(x:Finding){return x.verdict!=="Rejected" && x.resolution!=="Verified fixed"}
+function action(x:Finding) {
+  if(!remaining(x))return x.verdict==="Rejected"?"Rejected":"Verified fixed";
+  if(x.verdict!=="Confirmed")return "Review evidence";
+  if(x.resolution==="Ready for retest")return "Record retest";
+  if(!x.remediation.trim())return "Plan remediation";
+  return x.assignedTo || "Assign owner";
+}
+
+export function Analysis({initial,run,visit}:Props){
+  const inventory=loadInventory(), assessments=loadAssessments(), saved=recentReview();
+  const [sample,setSample]=useState(false);
+  const [selected,choose]=useState(initial || (assessments.records.length===1?assessments.records[0].id:""));
+  const [started,start]=useState(run);
+  const [tab,setTab]=useState("Open");
+  const [severity,limit]=useState("");
+  const [query,search]=useState("");
+  const [draft,setDraft]=useState("");
+  const [failure,fail]=useState("");
+  const [busy,setBusy]=useState(false);
+  const error=inventory.error||assessments.error||saved.error;
+  if(error)return <p role="alert">{error}</p>;
+  const demo=sampleRecords();
+  const assessment=sample?demo.assessment:assessments.records.find(x=>x.id===selected);
+  const data=sample?demo.review:saved.data;
+  const findings=data.findings.filter(x=>!assessment || x.assessmentId===assessment.id).sort(rank);
+  const observations=data.observations.filter(x=>!assessment || x.assessmentId===assessment.id);
+  const active=findings.filter(remaining);
+  const todo=active.filter(x=>x.verdict!=="Confirmed");
+  const confirmed=findings.filter(x=>x.verdict==="Confirmed");
+  const urgent=active.filter(x=>x.severity==="Critical"||x.severity==="High");
+  const ready=!!assessment && !!(findings.length+observations.length);
+  const results=started && ready;
+  const eligible=inventory.targets.some(t=>t.scope==="In scope" && t.authorization.trim() && (!t.expiresOn || t.expiresOn>=new Date().toISOString().slice(0,10)));
+  const steps=[
+    [eligible,"Register an approved target","Targets"],
+    [!!assessment,"Choose an assessment","Assessments"],
+    [ready,"Import results or record findings","Vulnerabilities"]
+  ] as const;
+  function reset(id:string,preview=false){
+    choose(id);setSample(preview);start(preview);setDraft("");fail("");setTab("Open");search("");limit("");
+  }
+  const metrics=[
+    [Layers3,"All findings",findings.length,"All","#95baff"],
+    [TriangleAlert,"High & critical",urgent.length,"Urgent","#ff946b"],
+    [Clock3,"Awaiting review",todo.length,"Review","#f8ce6c"],
+    [ShieldCheck,"Verified fixed",confirmed.filter(x=>!remaining(x)).length,"Fixed","#48dfb6"]
+  ] as const;
+  const visible=findings.filter(x=>(tab==="Open"?remaining(x):tab==="Urgent"?urgent.includes(x):tab==="Review"?todo.includes(x):tab==="Fixed"?x.resolution==="Verified fixed"&&x.verdict==="Confirmed":true)
+    && (!severity||x.severity===severity) && [x.title,x.category,x.affectedComponent,x.assignedTo,x.owasp].join(" ").toLowerCase().includes(query.trim().toLowerCase()));
+  const done=assessments.records.filter(x=>x.status==="Completed").length;
+  const counts=severities.map(s=>active.filter(x=>x.severity===s).length);
+  let angle=0;
+  const ring=counts.map((n,i)=>{
+    const left=angle;
+    angle+=360*n/Math.max(active.length,1);
+    return palette[i]+" "+left+"deg "+angle+"deg";
+  }).join(",");
+  return <div className="analysis">
+    <div className="heading">
+      <div><div className="eyebrow">{sample?"Synthetic preview":results?"Assessment review":"Workspace overview"}</div>
+      <h2>{results?"Analysis results":started?"Run analysis":"Dashboard"}</h2></div>
+      {results && !sample && <button className="primary" onClick={()=>visit("Reports",selected)}><FileDown/>Export report</button>}
+      {sample && <button className="secondary" onClick={()=>reset(selected)}>Exit preview</button>}
+    </div>
+    {sample && <p role="status">Sample data only. These results are separate from your saved records.</p>}
+    <section className="launch">
+      <div className="flex-1 min-w-0">
+        <h3>{results?assessment.title:"Analyze assessment records"}</h3>
+        <p>{results?assessment.targetUrl+" · "+findings.length+" findings · "+observations.length+" observations":"Rank recorded findings and review evidence. No requests are sent to the target website."}</p>
+      </div>
+      {!sample && <div className="actions">
+        {assessments.records.length>0 && <select disabled={busy} aria-label="Choose assessment for analysis" value={selected} onChange={e=>reset(e.target.value)}>
+          <option value="">All assessments</option>{assessments.records.map(x=><option value={x.id} key={x.id}>{x.title} · {x.targetName}</option>)}
+        </select>}
+        {!results && <button className="primary" onClick={()=>{start(true);if(!selected && assessments.records.length)document.querySelector<HTMLSelectElement>(".launch select")?.focus()}}><Play fill="currentColor"/>Run analysis</button>}
+        {results && <button className="secondary" disabled={busy} onClick={()=>reset(selected)}>Back to overview</button>}
+      </div>}
+    </section>
+    {!ready && !sample && (started||!assessments.records.length||selected) && <section className="tile">
+      <div className="heading"><h3>{!assessment && assessments.records.length?"Select one assessment above":started?"Prepare your analysis":"Get started"}</h3>
+      <button className="link" onClick={()=>reset(selected,true)}>Run sample analysis <ArrowRight/></button></div>
+      <div className="steps">{steps.map(([ok,label,page],i)=><button key={page} onClick={()=>visit(page,selected)} disabled={i===2&&!assessment}>
+        {ok?<CheckCircle2 color="#4ce4bd"/>:<Circle/>}<span><small>STEP 0{i+1}</small>{label}</span><ArrowRight/></button>)}</div>
+      {assessment && <button className="link mt-4" onClick={()=>visit("Reconnaissance",selected)}>Import saved Nmap observations <ArrowRight/></button>}
+    </section>}
+    <div className="metrics">{metrics.map(([Icon,label,count,key,color])=><button key={key} className="tile" aria-pressed={tab===key} onClick={()=>{setTab(key);limit("");search("");document.getElementById("queue")?.scrollIntoView({block:"start"})}}>
+      <Icon color={color}/><strong>{count}</strong><span>{label}</span></button>)}</div>
+    <div className="panels">
+      <section className="tile"><h3>Open findings by severity</h3>
+        <div className="distribution"><div className="ring" style={{background:active.length?"conic-gradient("+ring+")":"#2b323d"}}><div><strong>{active.length}</strong>Open</div></div>
+          <div className="flex-1">{severities.map((name,i)=><button className="legend" key={name} aria-pressed={severity===name} onClick={()=>{setTab("Open");limit(name===severity?"":name);search("")}}>
+            <i style={{background:palette[i]}}/>{name}<b>{counts[i]}</b></button>)}</div>
+        </div>
+      </section>
+      <section className="tile"><h3>{results?"Recommended next steps":"Assessment progress"}</h3>
+        {results?<div className="recommend">
+          {!findings.length?<p>Only observations are available. Review them before drawing conclusions.</p>:<>
+          <p><b>{urgent.length}</b> high or critical items still open</p>
+          <p><b>{todo.length}</b> awaiting an assessor decision</p>
+          <p><b>{confirmed.filter(x=>remaining(x)&&!x.assignedTo).length}</b> confirmed open items without an owner</p></>}
+          {active[0] && <p>First priority · {active[0].title} — {action(active[0])}</p>}
+          {!sample && <button className="link" onClick={()=>visit("Vulnerabilities",selected)}>Review findings <ArrowRight/></button>}
+        </div>:<>
+          <div className="progressLabel"><strong>{done} / {assessments.records.length}</strong> completed</div>
+          <progress value={done} max={assessments.records.length||1}/>
+          <div className="flex flex-wrap gap-4 text-sm text-zinc-400">{["Planned","In progress"].map(s=><span key={s}>{s} · {assessments.records.filter(a=>a.status===s).length}</span>)}</div>
+          <button className="link mt-5" onClick={()=>visit("Assessments")}>Manage assessments <ArrowRight/></button>
+        </>}
+      </section>
+    </div>
+    {results && !sample && <section className="tile">
+      <div className="heading"><h3><Sparkles className="inline mr-2 text-emerald-300"/>AI summary</h3>
+      {sharedUser() && confirmed.length>0 && <button className="secondary" disabled={busy} onClick={async()=>{
+        setBusy(true);fail("");
+        try {setDraft(await executiveSummary(severities.map(s=>confirmed.filter(x=>x.severity===s).length)))}
+        catch(e){fail(e instanceof Error?e.message:"Generation failed.")}
+        finally {setBusy(false)}
+      }}>{busy?"Generating…":"Generate AI summary"}</button>}</div>
+      <p className="muted mt-3">{!confirmed.length?"Confirm a finding to enable a summary.":!sharedUser()?"Sign in to generate an AI draft from shared records.":"Only confirmed severity counts are sent. Review the draft before using it."}</p>
+      {failure && <p role="alert">{failure}</p>}{draft && <p className="mt-4 whitespace-pre-wrap">{draft}</p>}
+    </section>}
+    <section id="queue" className="tile">
+      <div className="heading"><h3>Finding priorities · {visible.length}</h3>
+      <input type="search" placeholder="Search findings or owner" aria-label="Search finding priorities" value={query} onChange={e=>search(e.target.value)}/></div>
+      <div className="tabs">{["Open","All","Urgent","Review","Fixed"].map(t=><button key={t} aria-pressed={tab===t} onClick={()=>{setTab(t);limit("")}}>{t}</button>)}
+        {severity && <button onClick={()=>limit("")}>{severity} ×</button>}</div>
+      {!visible.length && <p className="muted">{findings.length?"No findings match these filters.":"No findings recorded. Add evidence or import an existing report."}</p>}
+      {visible.map(item=><details key={item.id} className="result">
+        <summary><span className="badge" data-risk={item.severity}>{item.severity}</span><span><b>{item.title}</b><small>{item.category || item.affectedComponent || item.verdict}</small></span>
+          <span>{action(item)}</span><span>{riskScore(item)?riskScore(item)+"/9":"Unrated"}</span><ChevronDown/></summary>
+        <div className="detail">
+          {Object.entries({"Assessment":assessment?.title||assessments.records.find(x=>x.id===item.assessmentId)?.title,"Verdict":item.verdict,"Evidence":item.evidence,"Component":item.affectedComponent,"OWASP":item.owasp,"Likelihood":item.likelihood,"Impact":item.impact,"Review":item.review,"Remediation":item.remediation,"Assigned to":item.assignedTo,"Due":item.due,"Retest":item.retest}).map(([k,v])=>v?<div key={k}><small>{k}</small>{v}</div>:null)}
+          {!sample && <div className="actions"><button className="link" onClick={()=>visit("Vulnerabilities",item.assessmentId,"",item.id)}>Review finding <ArrowRight/></button>
+          {item.verdict!=="Rejected" && <button className="link" onClick={()=>visit("AI Analysis",item.assessmentId,"",item.id)}>AI & remediation <ArrowRight/></button>}</div>}
+        </div>
+      </details>)}
+      <p className="muted mt-4">Sorted by severity, then likelihood × impact. Each rating ranges from 1 to 3.</p>
+    </section>
+    {results && !!observations.length && <section className="tile"><h3>Recorded observations</h3>
+      {observations.map(o=><div className="timeline" key={o.id}><b>{o.asset}</b><span>{[o.service,o.port,o.protocol,o.notes].filter(Boolean).join(" · ")}</span></div>)}
+    </section>}
+    {!results && <section className="tile"><div className="heading"><h3>Workspace activity</h3><button className="link" onClick={()=>visit("Audit Logs")}>View all <ArrowRight/></button></div>
+      {data.activity.slice(0,5).map((x,i)=><div className="timeline" key={i}><span>{x.action}</span><small>{new Date(x.date).toLocaleString()}</small></div>)}
+      {!data.activity.length && <p className="muted mt-3">Your recent review activity will appear here.</p>}
+    </section>}
+  </div>
+}

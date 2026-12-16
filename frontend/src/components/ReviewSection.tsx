@@ -1,7 +1,7 @@
 import { downloadReport } from './reportExport';
 import { importNmap, importZap } from './defensiveImports';
 import { executiveSummary, workspaceIdentity, auditReport, generateDraft, sharedUser } from './workspaceClient';
-import { useState, type FormEvent, type ReactNode } from "react";
+import { useEffect, useState, type FormEvent, type ReactNode } from "react";
 import { loadAssessments, type Assessment } from "./assessmentInventory";
 import { readReview, recentReview, riskScore, saveReview, severities, verdicts, type Finding } from "./reviewData";
 
@@ -14,10 +14,10 @@ function Field({ label, children }: { label: string; children: ReactNode }) {
   return <label className="block text-sm text-zinc-300">{label}{children}</label>;
 }
 
-function AssessmentPicker({ assessments, onSelect }: { assessments: Assessment[]; onSelect?: (id: string) => void }) {
+function AssessmentPicker({ assessments, onSelect, initial }: { initial:string; assessments: Assessment[]; onSelect?: (id: string) => void }) {
   return (
     <Field label="Assessment">
-      <select name="assessment" className={input} defaultValue="" required onChange={(event) => onSelect?.(event.target.value)}>
+      <select name="assessment" className={input} defaultValue={initial} required onChange={(event) => onSelect?.(event.target.value)}>
         <option value="" disabled>Choose an assessment</option>
         {assessments.map((item) => <option value={item.id} key={item.id}>{item.title} · {item.targetName}</option>)}
       </select>
@@ -34,7 +34,10 @@ function describeAssessment(assessments: Assessment[], id: string) {
   return assessment ? `${assessment.title} · ${assessment.targetName}` : "Assessment unavailable";
 }
 
-export function ReviewSection({ section, initialStatus, initialAssessment }: { section: Section; initialStatus:string; initialAssessment:string }) {
+export function ReviewSection({ section, initialStatus, initialAssessment, focus }: { focus:string; section: Section; initialStatus:string; initialAssessment:string }) {
+  useEffect(()=>{
+    if (focus) document.getElementById("finding-"+focus)?.scrollIntoView({block:"start"});
+  },[focus]);
   const [busy, setBusy] = useState(false);
   const [observationSearch, setObservationSearch] = useState("");
   const [search, setSearch] = useState("");
@@ -42,14 +45,14 @@ export function ReviewSection({ section, initialStatus, initialAssessment }: { s
   const [assessmentFilter, setAssessmentFilter] = useState(initialAssessment);
   const [generated, setGenerated] = useState(false);
   const [summary, setSummary] = useState("");
-  const [reportId, setReportId] = useState("");
+  const [reportId, setReportId] = useState(initialAssessment);
   const [review, setReview] = useState(recentReview);
   const [message, setMessage] = useState({ error: "", success: "" });
   const assessments = loadAssessments();
   const { observations, findings, activity } = review.data;
   const reportAssessment = assessments.records.find((item) => item.id === reportId);
   const canSave = !review.error && !assessments.error && assessments.records.length > 0;
-  const priorities = findings.filter((item) => item.verdict !== "Rejected")
+  const priorities = findings.filter((item) => item.verdict !== "Rejected" && (!initialAssessment || initialAssessment===item.assessmentId))
     .sort((a, b) => severities.indexOf(a.severity) - severities.indexOf(b.severity) || (riskScore(b) || 0) - (riskScore(a) || 0));
 
   function submit(action: (form: FormData) => Promise<void>) {
@@ -63,7 +66,7 @@ export function ReviewSection({ section, initialStatus, initialAssessment }: { s
         setReview(recentReview());
         setMessage({ error: "", success: section === "Reports" ? "Download requested." : "Saved." });
         form.reset();
-        if (section === "Reports") { setReportId(""); setSummary(""); }
+        if (section === "Reports") { setReportId(initialAssessment); setSummary(""); }
       } catch (error) {
         setMessage({ error: error instanceof Error ? error.message : "The action could not be completed.", success: "" });
       } finally {
@@ -111,7 +114,7 @@ export function ReviewSection({ section, initialStatus, initialAssessment }: { s
           }
         })}>
           <h3 className="font-medium">{section === "Reconnaissance" ? "Import saved Nmap XML" : "Import saved ZAP JSON"}</h3>
-          <AssessmentPicker assessments={assessments.records} />
+          <AssessmentPicker initial={initialAssessment} assessments={assessments.records} />
           <Field label="Result file">
             <input type="file" name="resultFile" required className={input}
               accept={section === "Reconnaissance" ? ".xml" : ".json"} />
@@ -135,7 +138,7 @@ export function ReviewSection({ section, initialStatus, initialAssessment }: { s
               await saveReview((data) => ({ observations: [observation, ...data.observations] }), "Recorded a reconnaissance observation");
             })}>
               <h3 className="font-medium">Record an observation</h3>
-              <AssessmentPicker assessments={assessments.records} />
+              <AssessmentPicker initial={initialAssessment} assessments={assessments.records} />
               <Field label="Asset"><input name="asset" className={input} required maxLength={250} /></Field>
                             <Field label="Service"><input name="service" className={input} maxLength={150} /></Field>
               <Field label="Port"><input type="number" min="1" max="65535" name="port" className={input} /></Field>
@@ -151,7 +154,7 @@ export function ReviewSection({ section, initialStatus, initialAssessment }: { s
             </Field>
             {observations.length === 0 && <p className="mt-2 text-sm text-zinc-400">No observations recorded.</p>}
             {observations.filter((item) => [item.asset, item.service, item.protocol, item.port, item.source].join(" ").toLowerCase().includes(observationSearch.trim().toLowerCase())).map((item) => (
-              <article key={item.id} className="mt-4 break-words border-t border-zinc-800 pt-4">
+              <article id={"finding-"+item.id} key={item.id} className="mt-4 break-words border-t border-zinc-800 pt-4">
                 <h4 className="font-medium">{item.asset}</h4>
                 <p className="text-sm text-zinc-400">{describeAssessment(assessments.records, item.assessmentId)}</p>
                 <p className="text-sm">{[item.service, item.port, item.protocol, item.source].filter(Boolean).join(" · ")}</p>
@@ -207,7 +210,7 @@ export function ReviewSection({ section, initialStatus, initialAssessment }: { s
               await saveReview((data) => ({ findings: [finding, ...data.findings] }), "Added a vulnerability finding");
             })}>
               <h3 className="font-medium">Add a finding</h3>
-              <AssessmentPicker assessments={assessments.records} />
+              <AssessmentPicker initial={initialAssessment} assessments={assessments.records} />
               <Field label="Finding title"><input name="title" className={input} required maxLength={150} /></Field>
               <Field label="Severity">
                 <select name="severity" className={input} defaultValue="Medium">
@@ -240,7 +243,7 @@ export function ReviewSection({ section, initialStatus, initialAssessment }: { s
             {findings.filter(item => (!assessmentFilter || item.assessmentId===assessmentFilter) && (!status || item.verdict === status) &&
               [item.title, item.category, item.owasp, item.affectedComponent, describeAssessment(assessments.records, item.assessmentId)]
                 .join(" ").toLowerCase().includes(search.trim().toLowerCase())).map((item) => (
-              <article key={item.id} className="mt-4 break-words border-t border-zinc-800 pt-4">
+              <article id={"finding-"+item.id} key={item.id} className="mt-4 break-words border-t border-zinc-800 pt-4">
                 <h4 className="font-medium">{item.title}</h4>
                 <div className="my-2 flex flex-wrap gap-2 text-xs"><span className="badge" data-risk={item.severity}>{item.severity}</span>
                   {riskScore(item) && <span className="badge" title="Likelihood × impact, each rated from 1 to 3">Risk {riskScore(item)}/9</span>}
@@ -249,7 +252,7 @@ export function ReviewSection({ section, initialStatus, initialAssessment }: { s
                 <p className="text-sm text-zinc-400">{describeAssessment(assessments.records, item.assessmentId)} · {item.severity} · {item.verdict}</p>
                 <p className="text-sm text-zinc-400">{[item.category, item.affectedComponent].filter(Boolean).join(" · ")}</p>
                 <p className="mt-2 whitespace-pre-wrap text-sm">{item.evidence}</p>
-                <details className="mt-3">
+                <details open={item.id===focus || undefined} className="mt-3">
                                     <summary className="cursor-pointer text-sm text-violet-300">Review finding</summary>
                   {item.attachment && (
                     <details className="mt-3 text-sm">
@@ -328,7 +331,7 @@ export function ReviewSection({ section, initialStatus, initialAssessment }: { s
           <p className="mt-2 text-sm text-zinc-400">Ordered by recorded severity, then likelihood × impact (Low 1, Medium 2, High 3). Signed-in assessors can request a general draft using a CWE identifier.</p>
           {priorities.length === 0 && <p className="mt-3 text-sm text-zinc-400">No findings available for analysis.</p>}
           {priorities.map((item) => (
-            <div key={item.id} className="mt-4 border-t border-zinc-800 pt-4">
+            <div id={"finding-"+item.id} key={item.id} className="mt-4 border-t border-zinc-800 pt-4">
             <form key={JSON.stringify([item.id, item.remediation])} className="mt-4 space-y-3 border-t border-zinc-800 pt-4" onSubmit={submit(async (form) => {
               const remediation = field(form, "remediation");
               await saveReview((data) => ({
@@ -379,7 +382,7 @@ export function ReviewSection({ section, initialStatus, initialAssessment }: { s
         })}>
           <h3 className="font-medium">Export assessment report</h3>
           <p className="text-sm text-zinc-400">Export confirmed findings and reviewed notes. Choose PDF for sharing, HTML for selectable text or JSON for structured data.</p>
-          <fieldset disabled={busy}><AssessmentPicker assessments={assessments.records} onSelect={id=>{setReportId(id);setSummary("");setGenerated(false)}} /></fieldset>
+          <fieldset disabled={busy}><AssessmentPicker initial={initialAssessment} assessments={assessments.records} onSelect={id=>{setReportId(id);setSummary("");setGenerated(false)}} /></fieldset>
                               {reportAssessment && (
             <section className="rounded border border-zinc-700 p-3 text-sm">
               <h4 className="font-medium">Report preview</h4>
