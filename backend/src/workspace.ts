@@ -26,6 +26,7 @@ const assessment = z.object({
   authorization: text(250), status, notes: text(2000), assessor: optionalText(150),
   categories: optionalText(400), startedOn: optionalText(10), completedOn: optionalText(10),
   scopeSnapshot: target.optional(),
+  aiReview:z.object({draft:text(3000).min(1),provider:text(200),created:date,inputs:text(6000)}).optional(),
 });
 const observation = z.object({
   id, assessmentId: id, asset: text(250).min(1), service: text(150), notes: text(2000),

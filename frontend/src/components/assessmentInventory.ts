@@ -18,6 +18,7 @@ export type Assessment = {
   startedOn?: string;
   completedOn?: string;
   scopeSnapshot?: Target;
+  aiReview?: {draft:string;provider:string;created:string;inputs:string};
 };
 
 export function loadAssessments(browserOnly = false): { records: Assessment[]; error: string } {

@@ -1,4 +1,7 @@
-import { PublicCheck } from "./PublicCheck";
+import {ScoreCard} from "./ScoreCard";
+import {areas,scoreFor,reviewInputs} from "./score";
+import {guidanceFor} from "./guidance";
+
 import { downloadReport } from './reportExport';
 import { importNmap, importZap } from './defensiveImports';
 import { executiveSummary, workspaceIdentity, auditReport, generateDraft, sharedUser } from './workspaceClient';
@@ -18,7 +21,7 @@ function Field({ label, children }: { label: string; children: ReactNode }) {
 function AssessmentPicker({ assessments, onSelect, initial }: { initial:string; assessments: Assessment[]; onSelect?: (id: string) => void }) {
   return (
     <Field label="Assessment">
-      <select name="assessment" className={input} defaultValue={initial} required onChange={(event) => onSelect?.(event.target.value)}>
+      <select name="assessment" className={input} defaultValue={initial || (assessments.length===1 ? assessments[0].id : "")} required onChange={(event) => onSelect?.(event.target.value)}>
         <option value="" disabled>Choose an assessment</option>
         {assessments.map((item) => <option value={item.id} key={item.id}>{item.title} · {item.targetName}</option>)}
       </select>
@@ -35,7 +38,7 @@ function describeAssessment(assessments: Assessment[], id: string) {
   return assessment ? `${assessment.title} · ${assessment.targetName}` : "Assessment unavailable";
 }
 
-export function ReviewSection({ section, initialStatus, initialAssessment, focus }: { focus:string; section: Section; initialStatus:string; initialAssessment:string }) {
+export function ReviewSection({ verification, section, initialStatus, initialAssessment, focus, initialSummary }: { verification:boolean; initialSummary:string; focus:string; section: Section; initialStatus:string; initialAssessment:string }) {
   useEffect(()=>{
     if (focus) document.getElementById("finding-"+focus)?.scrollIntoView({block:"start"});
   },[focus]);
@@ -44,15 +47,17 @@ export function ReviewSection({ section, initialStatus, initialAssessment, focus
   const [search, setSearch] = useState("");
   const [status, setStatus] = useState(initialStatus);
   const [assessmentFilter, setAssessmentFilter] = useState(initialAssessment);
-  const [generated, setGenerated] = useState(false);
-  const [summary, setSummary] = useState("");
-  const [reportId, setReportId] = useState(initialAssessment);
+  const [generated, setGenerated] = useState(!!initialSummary);
+  const [summary, setSummary] = useState<string | undefined>(initialSummary || undefined);
+  const assessments = loadAssessments();
+  const defaultReport = initialAssessment || (assessments.records.length===1 ? assessments.records[0].id : "");
+  const [reportId, setReportId] = useState(defaultReport);
   const [review, setReview] = useState(recentReview);
   const [message, setMessage] = useState({ error: "", success: "" });
-  const assessments = loadAssessments();
   const { observations, findings, activity } = review.data;
   const reportAssessment = assessments.records.find((item) => item.id === reportId);
   const canSave = !review.error && !assessments.error && assessments.records.length > 0;
+  const queue=verification?findings.filter(x=>x.verdict==="Pending review" || x.verdict==="Needs further investigation"):findings;
   const priorities = findings.filter((item) => item.verdict !== "Rejected" && (!initialAssessment || initialAssessment===item.assessmentId))
     .sort((a, b) => severities.indexOf(a.severity) - severities.indexOf(b.severity) || (riskScore(b) || 0) - (riskScore(a) || 0));
 
@@ -63,11 +68,11 @@ export function ReviewSection({ section, initialStatus, initialAssessment, focus
       setBusy(true);
       const form = event.currentTarget;
       try {
-        await action(new FormData(form));
+        await action(new FormData(form,(event.nativeEvent as SubmitEvent).submitter));
         setReview(recentReview());
         setMessage({ error: "", success: section === "Reports" ? "Download requested." : "Saved." });
         form.reset();
-        if (section === "Reports") { setReportId(initialAssessment); setSummary(""); }
+        if (section === "Reports") { setReportId(defaultReport); setSummary(undefined); setGenerated(false); }
       } catch (error) {
         setMessage({ error: error instanceof Error ? error.message : "The action could not be completed.", success: "" });
       } finally {
@@ -85,7 +90,7 @@ export function ReviewSection({ section, initialStatus, initialAssessment, focus
   return (
     <div className="space-y-5">
       <header>
-        <h2 className="text-3xl font-semibold tracking-tight">{section}</h2>
+        <h2 className="text-3xl font-semibold tracking-tight">{verification?"Verification":section}</h2>
       </header>
       {(review.error || assessments.error || message.error) && (
         <p role="alert" className="text-sm text-red-300">{review.error || assessments.error || message.error}</p>
@@ -96,8 +101,7 @@ export function ReviewSection({ section, initialStatus, initialAssessment, focus
           <p className="text-sm text-amber-300">Create a record on the Assessments page to use this section.</p>
         )}
 
-      {section === "Reconnaissance" && sharedUser() && <PublicCheck assessments={assessments.records} onSaved={() => setReview(recentReview())} />}
-      {canSave && (section === "Reconnaissance" || section === "Vulnerabilities") && (
+      {!verification && canSave && (section === "Reconnaissance" || section === "Vulnerabilities") && (
         <form className={`${panel} space-y-3`} onSubmit={submit(async (form) => {
           const assessment = selectedAssessment(form);
           const file = form.get("resultFile");
@@ -188,7 +192,7 @@ export function ReviewSection({ section, initialStatus, initialAssessment, focus
 
       {section === "Vulnerabilities" && (
         <>
-          {canSave && (
+          {!verification && canSave && (
             <form className={`${panel} space-y-4`} onSubmit={submit(async (form) => {
               const assessment = selectedAssessment(form);
               const title = field(form, "title");
@@ -219,7 +223,8 @@ export function ReviewSection({ section, initialStatus, initialAssessment, focus
                   {severities.map((severity) => <option key={severity}>{severity}</option>)}
                 </select>
               </Field>
-              <Field label="Category"><input name="category" className={input} maxLength={100} /></Field>
+              <Field label="Category or CWE"><input list="review-codes" name="category" className={input} maxLength={100} placeholder="Choose a classification or type your own" /></Field>
+              <datalist id="review-codes">{areas.flatMap(area=>area.codes.map(n=><option key={n} value={"CWE-"+n}>{area.name}</option>))}</datalist>
               <Field label="Affected component"><input name="component" className={input} maxLength={250} /></Field>
               <Field label="Evidence summary"><textarea name="evidence" className={input} required maxLength={2500} /></Field>
                             <Field label="Optional redacted evidence attachment (.txt, up to 10 KB)">
@@ -229,7 +234,8 @@ export function ReviewSection({ section, initialStatus, initialAssessment, focus
             </form>
           )}
           <section className={panel}>
-            <h3 className="font-medium">Recorded findings</h3>
+            <h3 className="font-medium">{verification?"Awaiting a decision":"Recorded findings"}</h3>
+            {verification && !queue.length && <p>No alerts awaiting verification.</p>}
             {findings.length === 0 && <p className="mt-2 text-sm text-zinc-400">No findings recorded.</p>}
             <div className="my-4 flex flex-wrap gap-3">
               <input type="search" aria-label="Search findings" placeholder="Search title, assessment or category" className={input + " md:max-w-sm"} value={search} onChange={e => setSearch(e.target.value)} />
@@ -239,10 +245,10 @@ export function ReviewSection({ section, initialStatus, initialAssessment, focus
               </select>
               <select aria-label="Filter verdict" className={input + " md:max-w-xs"} value={status} onChange={e => setStatus(e.target.value)}>
                 <option value="">All verdicts</option>
-                {verdicts.map(v => <option key={v}>{v}</option>)}
+                {verdicts.filter(v=>!verification || v==="Pending review" || v==="Needs further investigation").map(v => <option key={v}>{v}</option>)}
               </select>
             </div>
-            {findings.filter(item => (!assessmentFilter || item.assessmentId===assessmentFilter) && (!status || item.verdict === status) &&
+            {queue.filter(item => (!assessmentFilter || item.assessmentId===assessmentFilter) && (!status || item.verdict === status) &&
               [item.title, item.category, item.owasp, item.affectedComponent, describeAssessment(assessments.records, item.assessmentId)]
                 .join(" ").toLowerCase().includes(search.trim().toLowerCase())).map((item) => (
               <article id={"finding-"+item.id} key={item.id} className="mt-4 break-words border-t border-zinc-800 pt-4">
@@ -254,7 +260,9 @@ export function ReviewSection({ section, initialStatus, initialAssessment, focus
                 <p className="text-sm text-zinc-400">{describeAssessment(assessments.records, item.assessmentId)} · {item.severity} · {item.verdict}</p>
                 <p className="text-sm text-zinc-400">{[item.category, item.affectedComponent].filter(Boolean).join(" · ")}</p>
                 <p className="mt-2 whitespace-pre-wrap text-sm">{item.evidence}</p>
-                <details open={item.id===focus || undefined} className="mt-3">
+                {guidanceFor(item) && <div className="advice"><strong>Potential impact</strong><p>{guidanceFor(item)?.[1]}</p>
+                  <strong>Suggested remediation</strong><p>{guidanceFor(item)?.[2]}</p></div>}
+                <details open={verification || item.id===focus || undefined} className="mt-3">
                                     <summary className="cursor-pointer text-sm text-violet-300">Review finding</summary>
                   {item.attachment && (
                     <details className="mt-3 text-sm">
@@ -263,8 +271,9 @@ export function ReviewSection({ section, initialStatus, initialAssessment, focus
                     </details>
                   )}
                   <form key={JSON.stringify(item)} className="mt-3 space-y-3" onSubmit={submit(async (form) => {
-                    const verdict = verdicts.find((value) => value === field(form, "verdict"));
-                    const note = field(form, "review");
+                    const decision=field(form,"decision");
+                    const verdict = verdicts.find((value) => value === (decision || field(form, "verdict")));
+                    const note = field(form, "review") || (decision==="Confirmed"?"I reviewed the recorded evidence and confirm the issue and its severity.":decision==="Rejected"?"I reviewed the evidence and reject this alert as unsupported.":"");
                     const severity = severities.find((value) => value === field(form, "severity")) ?? item.severity;
                     const evidence = field(form, "evidence");
                     const resolution = field(form,"resolution");
@@ -272,7 +281,7 @@ export function ReviewSection({ section, initialStatus, initialAssessment, focus
                     if (verdict === "Confirmed" && (!note || !evidence || evidence.includes("Review the original report for evidence."))) {
                       throw new Error("Replace any import placeholder with evidence and add a review note.");
                     }
-                    if (severity !== item.severity && !note) throw new Error("Explain the severity change in the review note.");
+                    if (severity !== item.severity && !field(form,"review")) throw new Error("Explain the severity change in the review note.");
                     if (!verdict || (verdict === "Rejected" && !note)) throw new Error("Add a review note when rejecting a finding.");
                     await saveReview((data) => ({
                       findings: data.findings.map((record) => record.id === item.id ? {
@@ -293,6 +302,27 @@ export function ReviewSection({ section, initialStatus, initialAssessment, focus
                         </Field>
                       ))}
                     </div>
+                    {item.verdict!=="Confirmed" && item.verdict!=="Rejected" && <div className="space-y-2">
+                      <p className="text-sm">Check the evidence against authorized code or review records and verify the severity below. Your decision saves immediately. Add a note below for specific reasons.</p>
+                      <div className="flex flex-wrap gap-2">
+                        <button type="submit" hidden disabled aria-hidden="true"/><button disabled={busy} className="primary" name="decision" value="Confirmed">I verified the issue and severity</button>
+                        <button disabled={busy} className="secondary" name="decision" value="Rejected">Reject as unsupported</button>
+                        <button disabled={busy} className="secondary" name="decision" value="Needs further investigation">Needs further review</button>
+                      </div>
+                    </div>}
+                    <Field label="Verdict">
+                      <select name="verdict" className={input} defaultValue={item.verdict}>
+                        {verdicts.map((verdict) => <option key={verdict}>{verdict}</option>)}
+                      </select>
+                    </Field>
+                                        <Field label="Revised severity">
+                      <select name="severity" className={input} defaultValue={item.severity}>
+                        {severities.map((severity) => <option key={severity}>{severity}</option>)}
+                      </select>
+                    </Field>
+                    <Field label="Review note"><textarea name="review" className={input} defaultValue={item.review} maxLength={2000} /></Field>
+                    <details className="space-y-3 rounded-lg border border-zinc-700 p-3">
+                      <summary className="cursor-pointer text-sm text-emerald-300">Classification, assignment and retest · optional</summary>
                     <Field label="OWASP Top 10 (2021)">
                       <select name="owasp" className={input} defaultValue={item.owasp}>
                         <option value="">Unmapped</option>
@@ -307,17 +337,7 @@ export function ReviewSection({ section, initialStatus, initialAssessment, focus
                       <Field label="Due date"><input type="date" name="due" className={input} defaultValue={item.due}/></Field>
                     </div>
                     <Field label="Retest date and outcome"><textarea className={input} name="retest" maxLength={1000} defaultValue={item.retest} /></Field>
-                    <Field label="Verdict">
-                      <select name="verdict" className={input} defaultValue={item.verdict}>
-                        {verdicts.map((verdict) => <option key={verdict}>{verdict}</option>)}
-                      </select>
-                    </Field>
-                                        <Field label="Revised severity">
-                      <select name="severity" className={input} defaultValue={item.severity}>
-                        {severities.map((severity) => <option key={severity}>{severity}</option>)}
-                      </select>
-                    </Field>
-                    <Field label="Review note"><textarea name="review" className={input} defaultValue={item.review} maxLength={2000} /></Field>
+                    </details>
                     <button className={button} disabled={busy}>Save verdict</button>
                   </form>
                 </details>
@@ -330,7 +350,7 @@ export function ReviewSection({ section, initialStatus, initialAssessment, focus
       {section === "AI Analysis" && (
         <section className={panel}>
           <h3 className="font-medium">Finding priorities and remediation</h3>
-          <p className="mt-2 text-sm text-zinc-400">Ordered by recorded severity, then likelihood × impact (Low 1, Medium 2, High 3). Signed-in assessors can request a general draft using a CWE identifier.</p>
+          <p className="mt-2 text-sm text-zinc-400">Ordered by recorded severity, then likelihood × impact (Low 1, Medium 2, High 3). AI receives only a CWE identifier and severity. Verify its interpretation, suggested unit test and fixes against your evidence.</p>
           {priorities.length === 0 && <p className="mt-3 text-sm text-zinc-400">No findings available for analysis.</p>}
           {priorities.map((item) => (
             <div id={"finding-"+item.id} key={item.id} className="mt-4 border-t border-zinc-800 pt-4">
@@ -362,7 +382,7 @@ export function ReviewSection({ section, initialStatus, initialAssessment, focus
                   findings: data.findings.map((record) => record.id === item.id ? { ...record, [mode]: draft } : record),
                 }), "Saved AI-generated draft");
               })}>
-                <Field label="Draft type"><select className={input} name="mode"><option value="explanation">Explanation and impact</option><option value="aiDraft">Risk and remediation</option></select></Field>
+                <Field label="Draft type"><select className={input} name="mode"><option value="explanation">Interpretation, impact and regression test</option><option value="aiDraft">Risk and remediation</option></select></Field>
                 <Field label="CWE identifier">
                   <input name="cwe" defaultValue={item.category?.startsWith("CWE-") ? item.category : ""}
                     placeholder="CWE-79" required maxLength={10} className={input} />
@@ -380,12 +400,13 @@ export function ReviewSection({ section, initialStatus, initialAssessment, focus
           const assessment = selectedAssessment(form);
           if (sharedUser()) await auditReport(assessment.id);
           else await saveReview(() => ({}), "Requested an assessment report");
-          downloadReport(assessment, readReview().findings, field(form, "format"), field(form,"summary"));
+          downloadReport(assessment, readReview().findings, field(form, "format"), field(form,"summary") || scoreFor(assessment.id,findings).summary,form.has("includeReview"));
         })}>
           <h3 className="font-medium">Export assessment report</h3>
           <p className="text-sm text-zinc-400">Export confirmed findings and reviewed notes. Choose PDF for sharing, HTML for selectable text or JSON for structured data.</p>
-          <fieldset disabled={busy}><AssessmentPicker initial={initialAssessment} assessments={assessments.records} onSelect={id=>{setReportId(id);setSummary("");setGenerated(false)}} /></fieldset>
-                              {reportAssessment && (
+          <fieldset disabled={busy}><AssessmentPicker initial={initialAssessment} assessments={assessments.records} onSelect={id=>{setReportId(id);setSummary(undefined);setGenerated(false)}} /></fieldset>
+                              {reportAssessment && <ScoreCard current={reportAssessment} records={findings} all={assessments.records}/>}
+          {reportAssessment && (
             <section className="rounded border border-zinc-700 p-3 text-sm">
               <h4 className="font-medium">Report preview</h4>
               <p>{reportAssessment.title} · {reportAssessment.targetName}</p>
@@ -399,7 +420,15 @@ export function ReviewSection({ section, initialStatus, initialAssessment, focus
             </section>
           )}
           {reportAssessment && <div key={reportId} className="space-y-2">
-            <Field label="Executive summary · Review before export"><textarea className={input} rows={4} disabled={busy} name="summary" maxLength={3000} value={summary} onChange={e=>setSummary(e.target.value)}/></Field>
+            {reportAssessment.aiReview && <section className="tile space-y-3" key={reportAssessment.aiReview.created}>
+              <h3>AI security review</h3>
+              <p className="muted">{reportAssessment.aiReview.provider} &middot; {new Date(reportAssessment.aiReview.created).toLocaleString()}</p>
+              <p className="whitespace-pre-wrap">{reportAssessment.aiReview.draft}</p>
+              {reportAssessment.aiReview.inputs===JSON.stringify(reviewInputs(reportId,findings))
+                ? <label><input name="includeReview" type="checkbox"/> I reviewed this AI draft and approve including it in this export.</label>
+                : <p role="alert">Review data changed. Regenerate in results before including this draft.</p>}
+            </section>}
+            <Field label="Executive summary · Review before export"><textarea className={input} rows={4} disabled={busy} name="summary" maxLength={3000} value={summary ?? scoreFor(reportId,findings).summary} placeholder="Leave blank for the automatic summary" onChange={e=>setSummary(e.target.value)}/></Field>
             {generated && summary && <label className="block text-sm text-amber-200"><input key={summary} type="checkbox" required/> I reviewed the AI-generated summary and approve this wording.</label>}
             {sharedUser() && <button type="button" className={button} disabled={busy || !!summary} onClick={async()=>{
               setBusy(true);

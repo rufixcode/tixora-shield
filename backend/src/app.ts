@@ -97,40 +97,6 @@ app.post("/api/users", async (req, res) => {
   }
 });
 
-app.post("/api/public-check", async (req, res) => {
-  const target = "https://tixora-self.vercel.app/";
-  let submitted: string;
-  try {
-    submitted = new URL(z.string().trim().max(2048).parse(req.body?.url)).href;
-  } catch {
-    return res.status(400).json({ error: "Enter the full Tixora homepage URL." });
-  }
-
-  if (submitted !== target) {
-    return res.status(400).json({ error: "Quick check is configured for https://tixora-self.vercel.app/." });
-  }
-
-  try {
-    const response = await fetch(target, {
-      method: "HEAD",
-      redirect: "manual",
-      signal: AbortSignal.timeout(8000),
-    });
-    const names = [
-      "content-type", "strict-transport-security", "content-security-policy",
-      "x-content-type-options", "x-frame-options", "referrer-policy",
-    ];
-    return res.json({
-      status: response.status,
-      redirect: response.status >= 300 && response.status < 400 && response.headers.has("location"),
-      headers: names.map((name) => ({ name, value: response.headers.get(name) })),
-      checkedAt: new Date().toISOString(),
-    });
-  } catch {
-    return res.status(502).json({ error: "The API could not reach the Tixora homepage over HTTPS. Try again later." });
-  }
-});
-
 app.get("/api/workspace", async (_req, res) => {
   return res.json(await getWorkspace(db));
 });
@@ -168,18 +134,26 @@ app.post("/api/reports", async (req, res) => {
 app.get("/api/ai-status", (_req,res)=>res.json(aiStatus()));
 
 app.post("/api/analysis", async (req, res) => {
+  const count=z.number().int().min(0).max(5000);
+  const review=z.object({
+    mode:z.literal("review"),score:z.number().int().min(0).max(100).nullable(),
+    pending:count,open:z.array(count).length(5),fixed:count,omitted:count,
+    groups:z.array(z.object({key:z.string().regex(/^(Critical|High|Medium|Low|Informational) (CWE-[1-9]\d{0,4}|unmapped)$/),count})).max(30)
+  }).safeParse(req.body);
   const summary = z.object({ mode: z.literal("summary"), counts: z.array(z.number().int().min(0).max(5000)).length(5) }).safeParse(req.body);
   const parsed = z.object({
     severity: z.enum(["Critical", "High", "Medium", "Low", "Informational"]),
     mode: z.enum(["explanation","aiDraft"]).default("aiDraft"),
     cwe: z.string().regex(/^CWE-[1-9]\d{0,4}$/),
   }).safeParse(req.body);
-  if (!parsed.success && !summary.success) return res.status(400).json({ error: "Choose a severity and provide a CWE identifier such as CWE-79." });
+  if (!parsed.success && !summary.success && !review.success) return res.status(400).json({ error: "Choose a severity and provide a CWE identifier such as CWE-79." });
   try {
-    const prompt = summary.success
+    const prompt = review.success
+      ? `Write an advisory assessment in plain text under 180 words. Use three headings: Review status, Score explanation, Recommended actions. Data: ${JSON.stringify(review.data)}. Open counts are confirmed, ordered Critical, High, Medium, Low, Informational. Groups are a breakdown of these same counts. Omitted counts groups outside the breakdown. Use the supplied score exactly, null means unrated. Explain deductions of 25,12,5,1,0 respectively from 100 with a floor of zero. Pending means provisional. Pending and verified fixes cost zero. Never assume a pending alert is confirmed or a site safe. Describe potential impact and defensive remediation for the highest priority recorded CWE categories. For unmapped issues request evidence review. Do not invent evidence, targets, categories, or tests performed. No attack steps or payloads.`
+      : summary.success
           ? `Write a concise executive summary of confirmed findings by severity. Critical, High, Medium, Low, Informational counts in order: ${summary.data.counts.join(", ")}. Use only these counts. Do not infer causes, scope, actual losses or individual vulnerabilities. Give general remediation priorities, under 120 words.`
-          : parsed.success ? `For ${parsed.data.cwe} with recorded severity ${parsed.data.severity}, ${parsed.data.mode === "explanation" ? "explain the weakness, possible business impact and reasons a report may be a false positive." : "summarize risk factors and recommend prioritized defensive remediation. Leave final severity to the assessor."} Do not provide exploitation steps, payloads, or claims about a specific system. Keep it under 200 words.` : "";
-    return res.json({draft:await generate(prompt)});
+          : parsed.success ? `For ${parsed.data.cwe} with recorded severity ${parsed.data.severity}, ${parsed.data.mode === "explanation" ? "interpret the reported category and severity, explain possible business impact and reasons for false positives. Recommend a defensive regression test using synthetic fixtures and expected safe behavior in an isolated unit test. Never suggest probing a site." : "summarize risk factors and recommend prioritized defensive remediation. Leave final severity to the assessor."} Do not provide exploitation steps, payloads, or claims about a specific system. Keep it under 200 words.` : "";
+    return res.json({draft:await generate(prompt),provider:aiStatus().provider});
   } catch (error) {
     if(error instanceof CloudError) return res.status(error.status).json({error:error.message});
     if(error instanceof Error && error.message === "AI busy") return res.status(429).json({error:"Another draft is running. Try again shortly."});

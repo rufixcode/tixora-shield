@@ -1,12 +1,16 @@
+import {reviewInputs} from "./score";
+import {ScoreCard} from "./ScoreCard";
+import {ReviewStart} from "./ReviewStart";
+import {FindingDetails} from "./FindingDetails";
 import {useState} from "react";
-import {ArrowRight, ChevronDown, FileDown, Play, Sparkles, TriangleAlert, Layers3, Clock3, ShieldCheck} from "lucide-react";
+import {ArrowRight, ChevronDown, FileDown, Sparkles, TriangleAlert, Layers3, Clock3, ShieldCheck} from "lucide-react";
 import {loadAssessments} from "./assessmentInventory";
 import {loadInventory} from "./targetInventory";
 import {recentReview, riskScore, severities, type Finding} from "./reviewData";
-import {executiveSummary, sampleRecords, sharedUser} from "./workspaceClient";
+import {generateReview, sampleRecords, sharedUser} from "./workspaceClient";
 
 type Destination = "Targets"|"Assessments"|"Reconnaissance"|"Vulnerabilities"|"Reports"|"AI Analysis"|"Audit Logs";
-type Props = {initial:string; run:boolean; visit:(page:Destination,id?:string,status?:string,focus?:string)=>void};
+type Props = {initial:string; run:boolean; visit:(page:Destination,id?:string,status?:string,focus?:string,analyze?:boolean,summary?:string)=>void};
 const palette=["#ff6886","#ff995e","#f7ce62","#66b5fb","#9b9db5"];
 function rank(a:Finding,b:Finding) {
   return severities.indexOf(a.severity)-severities.indexOf(b.severity) || (riskScore(b)||0)-(riskScore(a)||0);
@@ -28,7 +32,7 @@ export function Analysis({initial,run,visit}:Props){
   const [tab,setTab]=useState("Open");
   const [severity,limit]=useState("");
   const [query,search]=useState("");
-  const [draft,setDraft]=useState("");
+  const [,refreshReview]=useState(0);
   const [failure,fail]=useState("");
   const [busy,setBusy]=useState(false);
   const error=inventory.error||assessments.error||saved.error;
@@ -44,25 +48,8 @@ export function Analysis({initial,run,visit}:Props){
   const urgent=active.filter(x=>x.severity==="Critical"||x.severity==="High");
   const ready=!!assessment && !!(findings.length+observations.length);
   const results=started && ready;
-  const eligible=inventory.targets.some(t=>t.scope==="In scope" && t.authorization.trim() && (!t.expiresOn || t.expiresOn>=new Date().toISOString().slice(0,10)));
-  const assessmentPickerId = "workflow-assessment";
-  const firstStep = !eligible && !assessments.records.length
-    ? "target" : !assessments.records.length ? "assessment" : !assessment ? "select" : !ready ? "evidence" : "analysis";
-  const nextStep = {
-    target: "Register an in-scope target with an authorization reference to get started.",
-    assessment: "Create an assessment for your approved target.",
-    select: "Choose an assessment from the list.",
-    evidence: "Add at least one finding or observation to this assessment.",
-    analysis: "This assessment is ready to analyze.",
-  }[firstStep];
-  const steps = [
-    { label: "Register a target", detail: "Add an authorization reference and mark the target In scope.", page: "Targets" },
-    { label: "Create an assessment", detail: "Choose the approved target and save your assessment.", page: "Assessments" },
-    { label: "Add findings", detail: "Record a finding manually or import a saved ZAP JSON report.", page: "Vulnerabilities" },
-    { label: "Add observations", detail: "Record an observation manually or import saved Nmap XML.", page: "Reconnaissance" },
-  ] as const;
   function reset(id:string,preview=false){
-    choose(id);setSample(preview);start(preview);setDraft("");fail("");setTab("Open");search("");limit("");
+    choose(id);setSample(preview);start(preview);fail("");setTab(preview?"All":"Open");search("");limit("");
   }
   const metrics=[
     [Layers3,"All findings",findings.length,"All","#95baff"],
@@ -79,57 +66,59 @@ export function Analysis({initial,run,visit}:Props){
     const degreesPerFinding = 360 / Math.max(active.length, 1);
     return `${palette[index]} ${previous * degreesPerFinding}deg ${(previous + count) * degreesPerFinding}deg`;
   }).join(",");
-  return <div className="analysis">
-    <div className="heading">
-      <div><div className="eyebrow">{sample?"Synthetic preview":results?"Assessment review":"Workspace overview"}</div>
-      <h2>{results?"Analysis results":"Dashboard"}</h2></div>
-      {results && !sample && <button className="primary" onClick={()=>visit("Reports",selected)}><FileDown/>Export report</button>}
+  const inputs=assessment?JSON.stringify(reviewInputs(assessment.id,findings)):"";
+  const review=assessment?.aiReview;
+  return <div className={results?"analysis results":"analysis"}>
+    {results && <div className="heading">
+      <div><div className="eyebrow">{sample?"Synthetic preview":"Assessment review"}</div>
+      <h2>Analysis results</h2></div>
+      {!sample && <button className="primary" disabled={busy} onClick={()=>visit("Reports",selected)}><FileDown/>Export report</button>}
       {sample && <button className="secondary" onClick={()=>reset(selected)}>Exit preview</button>}
-    </div>
+    </div>}
     {sample && <p role="status">Sample data only. These results are separate from your saved records.</p>}
-    <section className="launch">
-      <div className="flex-1 min-w-0">
-        <h3>{results ? assessment.title : "Start here"}</h3>
-        <p>{results
-          ? `${assessment.targetUrl} · ${findings.length} findings · ${observations.length} observations`
-          : "Set up an assessment, add evidence, then run analysis to prioritize your recorded findings."}</p>
-        {!sample && !results && <p role="status" className="mt-2 font-medium">{nextStep}</p>}
+    {results ? <section className="launch">
+      <div><h3>{assessment.title}</h3>
+        <p>{assessment.targetUrl} · {findings.length} findings · {observations.length} observations</p>
       </div>
-      {!sample && <div className="actions">
-        {assessments.records.length > 0 && <select id={assessmentPickerId} disabled={busy}
-          aria-label="Choose assessment for analysis" value={selected} onChange={event => reset(event.target.value)}>
-          <option value="">Choose an assessment</option>
-          {assessments.records.map(item => <option value={item.id} key={item.id}>{item.title} · {item.targetName}</option>)}
-        </select>}
-        {results ? <button className="secondary" disabled={busy} onClick={() => reset(selected)}>Back to overview</button>
-          : <button className="primary" disabled={busy} onClick={() => {
-              if (!ready) {
-                if (firstStep === "select") document.getElementById(assessmentPickerId)?.focus();
-                document.getElementById("analysis-guide")?.setAttribute("open", "");
-                return;
-              }
-              start(true);
-            }}><Play fill="currentColor"/>Run analysis</button>}
-        {firstStep === "target" && <button className="secondary" onClick={() => visit("Targets")}>Register a target</button>}
-        {firstStep === "assessment" && <button className="secondary" onClick={() => visit("Assessments")}>Create an assessment</button>}
-        {firstStep === "evidence" && <button className="secondary" onClick={() => visit("Vulnerabilities", selected)}>Add findings</button>}
-      </div>}
-    </section>
-    {!sample && !results && <details id="analysis-guide" className="tile">
-      <summary className="cursor-pointer font-semibold">How to run an assessment</summary>
-      <p className="mt-2">Run analysis uses records saved in Tixora Shield. To use a scanner report, import the file you already have.</p>
-      <ol className="mt-4 list-decimal space-y-3 pl-6 text-sm">
-        {steps.map(({ label, detail, page }) => <li key={page}>
-          <button className="link" onClick={() => visit(page, selected)}>{label} <ArrowRight/></button>
-          <p>{detail}</p>
-        </li>)}
-        <li>Return to the Dashboard, choose the assessment, and click <strong>Run analysis</strong>.</li>
-        <li><button className="link" onClick={() => visit("Reports", selected)}>Export a report <ArrowRight/></button>
-          <p>Review and confirm findings before downloading the report.</p>
-        </li>
-      </ol>
-      {!sharedUser() && <button className="link mt-4" onClick={() => reset(selected, true)}>Run sample analysis <ArrowRight/></button>}
-    </details>}
+      {!sample && <button className="secondary" disabled={busy} onClick={()=>reset(selected)}>Back to overview</button>}
+    </section> : <>
+      <ReviewStart preview={()=>reset(selected,true)} targets={inventory.targets} assessments={assessments.records} data={saved.data}
+        selected={selected} select={id=>reset(id)}
+        finish={(id,hasData)=>{
+          if(!hasData){visit("Vulnerabilities",id);return}
+          reset(id);setTab("All");start(true);window.scrollTo(0,0);
+        }}/>
+    </>}
+    {assessment && (results || assessments.records.length===1) && <ScoreCard current={assessment} records={data.findings} all={sample?[]:assessments.records}/>}
+    {results && assessment && !sample && <section className="tile ai-block space-y-3">
+      <div className="heading"><h3><Sparkles className="inline mr-2"/>AI security review</h3>
+      {sharedUser() && findings.length>0 && <button className="primary" disabled={busy} onClick={async()=>{
+        setBusy(true);fail("");
+        try {await generateReview(assessment.id,inputs);refreshReview(n=>n+1)}
+        catch(e){fail(e instanceof Error?e.message:"Generation failed.")}
+        finally {setBusy(false)}
+      }}>{busy?"Generating review...":review?"Regenerate AI review":"Generate AI review"}</button>}</div>
+      <p className="muted">{!sharedUser()?"Sign in to use AI for a shared assessment.":!findings.length?"Add findings to enable a review.":"Only the score, counts and confirmed open CWE groups go to the configured model. Generation replaces the saved draft."}</p>
+      {failure && <p role="alert">{failure}</p>}
+      {review && <>
+        <p className="text-sm font-semibold">{review.provider} &middot; {new Date(review.created).toLocaleString()} &middot; Saved draft</p>
+        {review.inputs!==inputs && <p role="alert">Review data changed. Regenerate before exporting.</p>}
+        <p className="whitespace-pre-wrap">{review.draft}</p>
+        <button className="link" disabled={busy} onClick={()=>visit("Reports",assessment.id)}>Review for export <ArrowRight/></button>
+      </>}
+    </section>}
+    {results && <div className="decision-bar">
+      <span><b>{confirmed.length}</b> confirmed</span><span><b>{todo.length}</b> awaiting review</span><span><b>{findings.filter(x=>x.verdict==="Rejected").length}</b> rejected</span>
+      <span>{!findings.length?"No findings recorded. Security status is unknown.":"Severity describes potential impact. Check the assessor’s decision for each alert."}</span>
+    </div>}
+    {!results && !assessments.records.length ? <section className="tile">
+      <h3>Start your first review</h3>
+      <div className="mt-4 grid gap-5 md:grid-cols-3">
+        <div><b>1. Import a report</b><p className="muted mt-2">Choose a saved ZAP JSON or Nmap XML file. Shield fills in the website when available.</p></div>
+        <div><b>2. Check the evidence</b><p className="muted mt-2">Open an alert to see what was reported, what could happen and how to fix it.</p></div>
+        <div><b>3. Share the results</b><p className="muted mt-2">Review the findings, then export a report of confirmed issues.</p></div>
+      </div>
+    </section> : <>
     <div className="metrics">{metrics.map(([Icon,label,count,key,color])=><button key={key} className="tile" aria-pressed={tab===key} onClick={()=>{setTab(key);limit("");search("");document.getElementById("queue")?.scrollIntoView({block:"start"})}}>
       <Icon color={color}/><strong>{count}</strong><span>{label}</span></button>)}</div>
     <div className="panels">
@@ -155,28 +144,17 @@ export function Analysis({initial,run,visit}:Props){
         </>}
       </section>
     </div>
-    {results && !sample && <section className="tile">
-      <div className="heading"><h3><Sparkles className="inline mr-2 text-emerald-300"/>AI summary</h3>
-      {sharedUser() && confirmed.length>0 && <button className="secondary" disabled={busy} onClick={async()=>{
-        setBusy(true);fail("");
-        try {setDraft(await executiveSummary(severities.map(s=>confirmed.filter(x=>x.severity===s).length)))}
-        catch(e){fail(e instanceof Error?e.message:"Generation failed.")}
-        finally {setBusy(false)}
-      }}>{busy?"Generating…":"Generate AI summary"}</button>}</div>
-      <p className="muted mt-3">{!confirmed.length?"Confirm a finding to enable a summary.":!sharedUser()?"Sign in to generate an AI draft from shared records.":"Only confirmed severity counts are sent. Review the draft before using it."}</p>
-      {failure && <p role="alert">{failure}</p>}{draft && <p className="mt-4 whitespace-pre-wrap">{draft}</p>}
-    </section>}
     <section id="queue" className="tile">
       <div className="heading"><h3>Finding priorities · {visible.length}</h3>
       <input type="search" placeholder="Search findings or owner" aria-label="Search finding priorities" value={query} onChange={e=>search(e.target.value)}/></div>
       <div className="tabs">{["Open","All","Urgent","Review","Fixed"].map(t=><button key={t} aria-pressed={tab===t} onClick={()=>{setTab(t);limit("")}}>{t}</button>)}
         {severity && <button onClick={()=>limit("")}>{severity} ×</button>}</div>
       {!visible.length && <p className="muted">{findings.length?"No findings match these filters.":"No findings recorded. Add evidence or import an existing report."}</p>}
-      {visible.map(item=><details key={item.id} className="result">
-        <summary><span className="badge" data-risk={item.severity}>{item.severity}</span><span><b>{item.title}</b><small>{item.category || item.affectedComponent || item.verdict}</small></span>
+      {visible.map((item,index)=><details key={item.id} open={results && (sample ? item.id==="sample-sql" : index===0) || undefined} className="result">
+        <summary><span className="badge" data-risk={item.severity}>{item.severity}</span><span><b>{item.title}</b><small>{[item.category,item.verdict].filter(Boolean).join(" · ")}</small></span>
           <span>{action(item)}</span><span>{riskScore(item)?riskScore(item)+"/9":"Unrated"}</span><ChevronDown/></summary>
         <div className="detail">
-          {Object.entries({"Assessment":assessment?.title||assessments.records.find(x=>x.id===item.assessmentId)?.title,"Verdict":item.verdict,"Evidence":item.evidence,"Component":item.affectedComponent,"OWASP":item.owasp,"Likelihood":item.likelihood,"Impact":item.impact,"Review":item.review,"Remediation":item.remediation,"Assigned to":item.assignedTo,"Due":item.due,"Retest":item.retest}).map(([k,v])=>v?<div key={k}><small>{k}</small>{v}</div>:null)}
+          <FindingDetails item={item} assessment={assessment?.title||assessments.records.find(x=>x.id===item.assessmentId)?.title}/>
           {!sample && <div className="actions"><button className="link" onClick={()=>visit("Vulnerabilities",item.assessmentId,"",item.id)}>Review finding <ArrowRight/></button>
           {item.verdict!=="Rejected" && <button className="link" onClick={()=>visit("AI Analysis",item.assessmentId,"",item.id)}>AI & remediation <ArrowRight/></button>}</div>}
         </div>
@@ -190,5 +168,6 @@ export function Analysis({initial,run,visit}:Props){
       {data.activity.slice(0,5).map((x,i)=><div className="timeline" key={i}><span>{x.action}</span><small>{new Date(x.date).toLocaleString()}</small></div>)}
       {!data.activity.length && <p className="muted mt-3">Your recent review activity will appear here.</p>}
     </section>}
+    </>}
   </div>
 }

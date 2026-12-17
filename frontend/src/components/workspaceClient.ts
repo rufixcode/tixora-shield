@@ -98,14 +98,17 @@ export function sampleRecords(){
   const review:ReviewData = {
     observations:[{id:"sample-observation", assessmentId:assessment.id,asset:"Booking form",service:"Demo application",notes:"Synthetic inventory record"}],
     findings:[
-      {id:"sample-1",assessmentId:assessment.id,title:"Access review overdue",severity:"High",verdict:"Confirmed",
-        evidence:"Sample quarterly review log has no sign-off.",review:"Checked the synthetic register.",resolution:"In progress",
-        assignedTo:"Demo administrator",likelihood:"Medium",impact:"High",remediation:"Schedule access reviews and record sign-off."},
-      {id:"sample-2",assessmentId:assessment.id,title:"Retention period missing",severity:"Medium",verdict:"Pending review",
-        evidence:"Sample policy has no retention period.",review:"",remediation:""},
-      {id:"sample-3",assessmentId:assessment.id,title:"Missing policy owner",severity:"Low",verdict:"Confirmed",
-        evidence:"Sample register lacked an owner.",review:"Reviewed sample record.",resolution:"Verified fixed",
-        retest:"Owner now present in sample register.",remediation:"Assign a policy owner."}
+      {id:"sample-sql",assessmentId:assessment.id,title:"Possible SQL injection",severity:"High",verdict:"Pending review",
+        category:"CWE-89",affectedComponent:"Sample booking search",owasp:"A03 Injection",
+        evidence:"Fictional alert from a training report. No supporting evidence has been verified.",review:"",remediation:""},
+      {id:"sample-1",assessmentId:assessment.id,category:"CWE-862",title:"Missing authorization check",severity:"High",verdict:"Confirmed",
+        evidence:"Synthetic access policy test recorded a read that should have been denied.",review:"Checked the synthetic register.",resolution:"In progress",
+        assignedTo:"Demo administrator",likelihood:"Medium",impact:"High",remediation:"Enforce server-side authorization for each record."},
+      {id:"sample-2",assessmentId:assessment.id,category:"CWE-209",title:"Detailed error message",severity:"Medium",verdict:"Pending review",
+        evidence:"A synthetic error record includes internal details.",review:"",remediation:""},
+      {id:"sample-3",assessmentId:assessment.id,category:"CWE-548",title:"Directory listing enabled",severity:"Low",verdict:"Confirmed",
+        evidence:"The synthetic evidence includes a directory index.",review:"Reviewed sample record.",resolution:"Verified fixed",
+        retest:"The updated synthetic fixture hides the directory index.",remediation:"Disable directory indexing."}
     ],activity:[{action:"Opened synthetic demo",date:new Date().toISOString()}]
   };
   return {target,assessment,review};
@@ -187,16 +190,40 @@ export function checkAI() {
   return request<{provider:string;state:string}>("ai-status",{},session?.token);
 }
 
-export type PublicCheckResult = {
-  status: number;
-  redirect: boolean;
-  checkedAt: string;
-  headers: { name: string; value: string | null }[];
-};
+export async function saveIntake(previous:Records,next:Records) {
+  const entries=(records:Records):[string,unknown][]=>[
+    [targetKey,records.targets],[assessmentKey,records.assessments],
+    [reviewKey,{findings:records.findings,observations:records.observations,activity:records.activity}]
+  ];
+  const undo:[string,string|null][]=[];
+  for(const [key,expected] of entries(previous)){
+    const raw=readRecords(key);
+    const empty=key===reviewKey?{findings:[],observations:[],activity:[]}:[];
+    if(!equivalent(raw===null?empty:JSON.parse(raw),expected)) throw Error("Records changed. Reload before importing.");
+    undo.push([key,raw]);
+  }
+  if(session) return commit(next);
+  try {
+    for(const [key,value] of entries(next)){
+      if(demo) demo.set(key,JSON.stringify(value));
+      else localStorage.setItem(key,JSON.stringify(value));
+    }
+  } catch(error) {
+    if(!demo) for(const [key,raw] of undo.reverse()){
+      if(raw===null) localStorage.removeItem(key);
+      else localStorage.setItem(key,raw);
+    }
+    throw error;
+  }
+}
 
-export function checkPublicHomepage(url: string) {
-  if (!session) throw new Error("Sign in to run a public check.");
-  return request<PublicCheckResult>("public-check", {
-    method: "POST", body: JSON.stringify({ url }),
-  }, session.token);
+export async function generateReview(id:string,inputs:string){
+  const connected=session;
+  if(!connected)throw Error("Sign in to generate a review.");
+  const snapshot=connected.current;
+  const result=await request<{draft:string;provider:string}>("analysis",{method:"POST",body:inputs},connected.token);
+  if(session!==connected || snapshot!==connected.current)throw Error("Workspace changed. Reopen the assessment and try again.");
+  const aiReview={draft:result.draft,provider:result.provider,created:new Date().toISOString(),inputs};
+  await commit({...snapshot.records,assessments:snapshot.records.assessments.map(a=>a.id===id?{...a,aiReview}:a)});
+  return aiReview;
 }

@@ -19,8 +19,8 @@ export type Target = {
 export const fields = [
   { name: "name", label: "Application name", required: true },
   { name: "url", label: "Base URL", required: true },
-  { name: "owner", label: "Owner", required: true },
-  { name: "environment", label: "Hosting environment", required: true },
+  { name: "owner", label: "Owner", required: false },
+  { name: "environment", label: "Hosting environment", required: false },
   { name: "authorization", label: "Written authorization reference", required: false },
 ] as const;
 

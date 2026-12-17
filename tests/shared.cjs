@@ -39,6 +39,12 @@ const server=app.listen(0,"127.0.0.1",async()=>{
     process.env.SHIELD_OLLAMA_MODEL="test";
     const real=global.fetch;
     global.fetch=async(u,opts)=>{
+      if(String(u)==="https://api.groq.com/openai/v1/chat/completions"){
+        const prompt=JSON.parse(opts.body).messages[0].content;
+        assert.ok(prompt.includes("Score explanation"));
+        assert.ok(!prompt.includes("Synthetic shared result") && !prompt.includes(".invalid") && !prompt.includes("PRIVATE"));
+        return Response.json({choices:[{finish_reason:"stop",message:{content:"Synthetic review"}}]});
+      }
       if(!String(u).startsWith("http://127.0.0.1:11434/")) return real(u,opts);
       assert.ok(!opts.body.includes("PRIVATE"));
       return Response.json({response:"Test draft"});
@@ -61,9 +67,39 @@ const server=app.listen(0,"127.0.0.1",async()=>{
         await page.locator("[name=email]").fill(email);
         await page.locator("[name=password]").fill(password);
         await page.locator("button[type=submit]").click();
-        await page.getByRole("button",{name:"Run analysis",exact:true}).waitFor();
+        await page.getByText("Import or create assessment",{exact:true}).click();
+        const picker=page.getByLabel("Choose assessment for analysis");
+        await picker.selectOption("new");
+        await page.locator("[name=url]").fill("https://quick-"+id+".invalid");
+        await page.locator("[name=reference]").fill("DEMO");
+        await page.locator("[name=approved]").check();
+        await page.locator("[name=reports]").setInputFiles({name:"review.json",mimeType:"application/json",
+          buffer:Buffer.from(JSON.stringify({site:[{alerts:[{alert:"Synthetic shared result",riskcode:"1"}]}]}))});
+        await page.getByText("Import & analyze",{exact:true}).click();
+        await page.getByText("Analysis results",{exact:true}).waitFor();
+        process.env.SHIELD_AI_PROVIDER="groq";
+        process.env.GROQ_API_KEY="synthetic";
+        await page.getByText("Generate AI review",{exact:true}).click();
+        await page.getByText("Synthetic review",{exact:true}).waitFor();
+        await page.getByText("Regenerate AI review",{exact:true}).click();
+        await page.getByText("Regenerate AI review",{exact:true}).waitFor();
+        process.env.SHIELD_AI_PROVIDER="local";
+        const stored=(await call("workspace","GET",admin.token)).records.assessments.find(a=>a.targetUrl.includes("quick-"+id));
+        assert.equal(stored.aiReview.draft,"Synthetic review");
+        await page.getByText("Review for export",{exact:true}).click();
+        for(const approved of [false,true]){
+          await page.locator("[name=format]").selectOption("json");
+          if(approved)await page.locator("[name=includeReview]").check();
+          const result=page.waitForEvent("download");
+          await page.getByRole("button",{name:"Download report"}).click();
+          const json=JSON.parse(await require("node:fs/promises").readFile(await (await result).path(),"utf8"));
+          assert.equal(json.approvedReview?.draft,approved?"Synthetic review":undefined);
+          assert.ok(!json.assessment.aiReview);
+        }
+        assert.ok((await call("workspace","GET",admin.token)).records.targets.some(t=>t.name==="quick-"+id+".invalid"));
         await page.getByRole("button",{name:"Settings"}).click();
         await page.getByText("Create assessor account").waitFor();
+        await page.getByRole("button",{name:"Assessments",exact:true}).click();
         await page.getByRole("button",{name:"Targets"}).click();
         await page.getByText("https://"+id+".invalid/",{exact:true}).waitFor();
         await page.getByRole("button",{name:"Dashboard"}).click();

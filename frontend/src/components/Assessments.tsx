@@ -1,3 +1,4 @@
+import {plannedAreas} from "./score";
 import { sharedUser, writeRecords } from './workspaceClient';
 import { useState, type FormEvent } from "react";
 import { loadInventory } from "./targetInventory";
@@ -92,7 +93,7 @@ export function Assessments({onRun}:{onRun:(id:string)=>void}) {
           onClick={() => edit({
             id: "", title: "", targetId: "", targetName: "", targetUrl: "",
             authorization: "", status: "Planned", notes: "",
-            categories: "Authentication, access control, input validation",
+            categories: plannedAreas,
           })}
         >
           New assessment

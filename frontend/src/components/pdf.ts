@@ -50,7 +50,7 @@ export function reportPdf(html:string) {
     const heading=el.tagName!=="P";
     const font=el.tagName==="H1"?46:heading?32:25;
     if(heading) y+=22;
-    if(y> (heading?1510:1610)){finish();start()}
+    if(y> (el.tagName==="H2" && el.nextElementSibling?.tagName==="ARTICLE"?1380:heading?1510:1610)){finish();start()}
     const style=()=>{
       ctx.font=(heading?"bold ":"")+font+"px Arial";
       ctx.fillStyle=heading?"#075748":"#172339";
@@ -73,6 +73,13 @@ export function reportPdf(html:string) {
         }
       }
       line(row);
+    }
+    if(el.hasAttribute("data-count")){
+      const max=Number(el.nextElementSibling?.getAttribute("max")) || 1;
+      ctx.fillStyle="#e6edf1";
+      ctx.fillRect(88,y-20,600,10);
+      ctx.fillStyle="#087568";
+      ctx.fillRect(88,y-20,600*Number(el.getAttribute("data-count"))/max,10);
     }
     y+=10;
   }

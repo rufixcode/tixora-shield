@@ -14,7 +14,25 @@ For a private browser workspace, open frontend/dist/Tixora-Shield.html in Chrome
 
 For the local server, use Start-Shield.cmd at the project root with Node.js and the environment files described in docs/database-setup.md. The standard URL is http://127.0.0.1:3000. Use Start-Shield.cmd shared with Docker Desktop running to start MySQL and apply pending migrations. The shared launcher prompts for a first administrator. Sign in before recording shared work. The standalone copy cannot sync across origins.
 
-## First assessment
+## Class assessment workflow
+
+1. Under Assessments, open Targets. Record the approved application, included and excluded assets, approval reference and expiry. Use test accounts and synthetic records only. The dashboard can register a URL with written approval for a single-URL scope.
+2. Import redacted, authorized Nmap XML and ZAP JSON from the dashboard. Review the saved inventory under Assessments > Reconnaissance. The project processes saved output and does not run public website checks.
+3. Under Findings, inspect each alert and its evidence. Open AI Analysis to request interpretation, defensive unit-test suggestions and remediation. The model receives a CWE code and severity or aggregate counts. Compare its drafts to actual evidence and record corrections.
+4. Open Verification. Confirm only after checking evidence and severity, reject unsupported alerts or defer the decision. A quick decision records the assessor's attestation. Explain any change of severity. Record retest notes before marking a confirmed finding verified fixed.
+5. Open Reports and select the assessment. The preview, summary and score are prepared automatically. Review the wording, then download PDF, HTML or JSON. AI summaries require explicit approval. Settings > Audit Logs shows recorded activity.
+
+The custom score starts at 100 and deducts 25, 12, 5, 1 or 0 per open confirmed Critical, High, Medium, Low or Informational finding, floored at zero. One High, one Medium and three Low deduct 20. Pending reviews make a score provisional. No decisions or pending reviews with no deductions give no rating. A score is neither a safety probability nor proof of test coverage. Same-URL comparisons use current assessment records, not immutable history.
+
+## Quick review from the dashboard
+
+Enter a website address and choose **View results** to look up saved assessments. This lookup does not scan the site. Missing records mean the security status is unknown. Choose **View sample results** for a fictional review with a pending SQL injection alert. Expand an alert to read its evidence, potential impact and suggested fixes.
+
+Select **Import or create assessment**. Choose a saved assessment or start a new one from an approved target. You can attach a saved ZAP JSON report and a saved Nmap XML report together, up to 2 MB each. For a new website, a single-site ZAP export with a site name can prefill the URL. Check it against your written approval. Record the reference and confirm scope once. Use the full target editor for custom boundaries and expiry. Check all files belong to the target, especially XML files with IP addresses.
+
+Select **Import & analyze** to see prioritized results. Imported alerts remain pending until an assessor reviews supporting evidence. Without files, you can create the assessment and enter findings manually. Choose **View results** to reopen saved results. An AI summary generated in results follows you to **Export report** for review.
+
+## Manual assessment
 
 1. Open Targets, choose Add target and save the website URL. Before creating an assessment, choose Edit to record the owner, environment and written authorization and select In scope.
 2. Under Assessments, create a record against that target. Review the proposed categories and enter dates, assessor and limitations.
@@ -32,3 +50,11 @@ See [evaluation and demonstration](docs/evaluation.md) for acceptance checks and
 ## Verification
 
 Run npm.cmd --prefix backend test and npm.cmd --prefix frontend run lint. With Playwright available to Node and Chrome installed, run node tests/browser.cjs from the root against the local server. Set OFFLINE_TEST=1 to serve compiled assets inside the isolated test browser instead. Set TEST_URL to the standalone file URL to check that build directly. Tests use synthetic data.
+
+## AI review in shared results
+
+Sign in, open an assessment with findings and select **Generate AI review**. The configured model receives the calculated score, pending and fixed counts, open severity totals and up to 30 grouped CWE and severity counts. Free-text evidence, titles, hostnames, URLs and assessor notes are excluded. Pending items are counted only. The review cannot determine whether a vulnerability exists.
+
+The latest draft, provider, time and input summary are saved on the shared assessment. Regenerating replaces that draft. Select **Review for export**, compare the text against the evidence and check the approval box to include it in that export. A changed input summary requires regeneration. Review again after changes to evidence even if the counts are unchanged.
+
+For Groq, configure SHIELD_AI_PROVIDER=groq and GROQ_API_KEY on the backend only. GROQ_MODEL is optional. Keep secrets out of Git and the frontend. Restart the backend after changes. The standalone HTML preview does not call Groq.
