@@ -1,3 +1,4 @@
+import {pickupReports,sharedUser} from "./workspaceClient";
 import {useEffect,useState,type FormEvent} from "react";
 import {ArrowRight, FileUp, Globe2, ShieldCheck, X} from "lucide-react";
 import type {Assessment} from "./assessmentInventory";
@@ -6,7 +7,7 @@ import {QuickReview} from "./QuickReview";
 import type {ReviewData} from "./reviewData";
 
 type Props={targets:Target[];assessments:Assessment[];data:ReviewData;selected:string;
-  select:(id:string)=>void;finish:(id:string,hasData:boolean)=>void;preview:()=>void};
+  select:(id:string)=>void;finish:(id:string,hasData:boolean,automatic?:boolean)=>void;preview:()=>void};
 
 export function ReviewStart({preview,...props}:Props){
   const {targets,assessments,data,finish,selected}=props;
@@ -21,16 +22,25 @@ export function ReviewStart({preview,...props}:Props){
   function total(id:string){
     return data.findings.filter(f=>f.assessmentId===id).length+data.observations.filter(o=>o.assessmentId===id).length;
   }
-  function find(event:FormEvent){
-    event.preventDefault();warn("");edit(false);
+  const [checking,check]=useState(false);
+  async function find(event:FormEvent){
+    event.preventDefault();if(checking)return;warn("");edit(false);setLookup("");check(true);
     try{
       const raw=url.trim();
       const value=new URL(raw.includes("://")?raw:"https://"+raw);
       if(!/^https?:$/.test(value.protocol)||value.username||value.password||value.search||value.hash)throw Error();
-      type(value.href);setLookup(value.href);
-      const found=assessments.filter(a=>a.targetUrl===value.href);
-      if(found.length===1 && total(found[0].id))finish(found[0].id,true);
-    }catch {setLookup("");warn("Use an HTTP or HTTPS website URL without credentials, query parameters or fragments.")}
+      type(value.href);
+      if(sharedUser()){
+        try{
+          const imported=await pickupReports(value.href);
+          if(imported){finish(imported,true,true);return}
+        }catch(e){warn(e instanceof Error?e.message:"Could not read report inbox.");return}
+      }
+      setLookup(value.href);
+      const latest=assessments.filter(a=>a.targetUrl===value.href && total(a.id)>0)
+        .sort((a,b)=>(b.inboxDate||b.completedOn||b.startedOn||"").localeCompare(a.inboxDate||a.completedOn||a.startedOn||""))[0];
+      if(latest)finish(latest.id,true,true);
+    }catch {setLookup("");warn("Use an HTTP or HTTPS website URL without credentials, query parameters or fragments.")}finally{check(false)}
   }
   const savedTarget=targets.find(t=>t.url===lookup);
   const chosen=lookup?matches.length===1?matches[0].id:"":selected;
@@ -40,23 +50,24 @@ export function ReviewStart({preview,...props}:Props){
       <div className="hero-copy">
         <div className="overline">Security assessments</div>
         <h2>Review a website</h2>
-        <p>Enter a URL to open saved results, or import a report for a new review.</p>
+        <p>{sharedUser()?"Enter a URL to collect approved inbox reports or reopen saved evidence.":"Enter a URL to open saved evidence. Sign in for automatic report pickup."} No live scan runs.</p>
         <form onSubmit={find}>
           <Globe2 size={20}/>
-          <input aria-label="Website address" required placeholder="https://example.com" maxLength={2048} value={url}
+          <input disabled={checking} aria-label="Website address" required placeholder="https://example.com" maxLength={2048} value={url}
             onChange={e=>{type(e.target.value);setLookup("");warn("");edit(false)}}/>
-          <button className="primary">View results <ArrowRight/></button>
+          <button disabled={checking} className="primary">{checking?"Checking reports...":"Prepare report"} <ArrowRight/></button>
         </form>
+        {sharedUser() && <small>AI review uses counts, scores and confirmed CWE groups only.</small>}
         {warning && <p role="alert">{warning}</p>}
         <div className="hero-links">
-          <button onClick={()=>edit(!editing)} aria-expanded={editing}><FileUp size={16}/>Import or create assessment</button>
-          <button onClick={preview}>View sample results <ArrowRight size={15}/></button>
+          <button disabled={checking} onClick={()=>edit(!editing)} aria-expanded={editing}><FileUp size={16}/>Import or create assessment</button>
+          <button disabled={checking} onClick={preview}>View sample results <ArrowRight size={15}/></button>
         </div>
       </div>
     </section>
     {lookup && !editing && <section className="tile">
-      <h3>{matches.length>1?"Choose a saved assessment":"No assessment results for this URL"}</h3>
-      <p className="muted mt-2">This lookup checks saved records only. A URL alone cannot establish whether a site is vulnerable.</p>
+      <h3>{"No assessment results for this URL"}</h3>
+      <p className="muted mt-2">Status unknown. No saved evidence for this exact address. Ask the assessment owner to import the approved report once.</p>
       {matches.map(a=><button key={a.id} className="timeline" onClick={()=>finish(a.id,!!total(a.id))}>{a.title} · {total(a.id)} records <ArrowRight size={16}/></button>)}
       <button className="primary mt-4" onClick={()=>edit(true)}>Import evidence</button>
     </section>}

@@ -1,0 +1,9 @@
+{
+  "url": "https://booking.example.invalid/",
+  "owner": "Replace with the application owner",
+  "approvedBy": "Replace with the approver",
+  "authorization": "Replace with the written approval reference",
+  "expiresOn": "2000-01-01",
+  "assets": ["192.0.2.7"],
+  "outOfScope": "All other assets"
+}

@@ -18,6 +18,7 @@ export type Assessment = {
   startedOn?: string;
   completedOn?: string;
   scopeSnapshot?: Target;
+  inboxHash?:string; inboxDate?:string;
   aiReview?: {draft:string;provider:string;created:string;inputs:string};
 };
 

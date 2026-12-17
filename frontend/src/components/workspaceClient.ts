@@ -1,3 +1,5 @@
+import {importZap,importNmap} from "./defensiveImports";
+import {plannedAreas} from "./score";
 import type { Assessment } from "./assessmentInventory";
 import type { Target } from "./targetInventory";
 import type { ReviewData } from "./reviewData";
@@ -226,4 +228,44 @@ export async function generateReview(id:string,inputs:string){
   const aiReview={draft:result.draft,provider:result.provider,created:new Date().toISOString(),inputs};
   await commit({...snapshot.records,assessments:snapshot.records.assessments.map(a=>a.id===id?{...a,aiReview}:a)});
   return aiReview;
+}
+
+type InboxBatch={
+  scope:{url:string;owner:string;approvedBy:string;authorization:string;expiresOn:string;outOfScope:string;assets:string[]};
+  fingerprint:string;zap:string|null;nmap:string|null;
+};
+export async function pickupReports(url:string){
+  const connected=session;
+  if(!connected)return;
+  const snapshot=connected.current;
+  const batch=await request<InboxBatch|{existing:string}|null>("report-inbox",{
+    method:"POST",body:JSON.stringify({url,revision:snapshot.revision})
+  },connected.token);
+  if(session!==connected || connected.current!==snapshot)throw Error("Workspace changed. Try again.");
+  if(!batch)return;
+  if("existing" in batch)return batch.existing;
+  const {scope,zap,nmap,fingerprint}=batch;
+  const records=snapshot.records;
+  const existing=records.targets.find(t=>t.url===url);
+  const target:Target=existing || {
+    id:crypto.randomUUID(),url,name:new URL(url).hostname.slice(0,250),scope:"In scope",
+    environment:"Approved test instance",authorization:scope.authorization,owner:scope.owner,
+    approvedBy:scope.approvedBy,expiresOn:scope.expiresOn,outOfScope:scope.outOfScope,
+    inScope:[url,...scope.assets].join("\n")
+  };
+  const id=crypto.randomUUID(),date=new Date().toISOString();
+  const findings=zap?importZap(zap,id):[];
+  const observations=nmap?importNmap(nmap,id):[];
+  if(observations.some(o=>!scope.assets.includes(o.asset)))throw Error("The XML contains an asset outside the inbox approval. No records were imported.");
+  const assessment:Assessment={
+    id,targetId:target.id,targetUrl:url,targetName:target.name,scopeSnapshot:target,
+    title:target.name.slice(0,100)+" / Report "+date.slice(0,16).replace("T"," ")+" UTC",
+    status:"In progress",startedOn:date.slice(0,10),authorization:scope.authorization,
+    notes:"Imported from the approved report inbox.",categories:plannedAreas,inboxHash:fingerprint,inboxDate:date
+  };
+  if(session!==connected || connected.current!==snapshot)throw Error("Workspace changed. Try again.");
+  await commit({...records,targets:existing?records.targets:[target,...records.targets],
+    assessments:[assessment,...records.assessments],findings:[...findings,...records.findings],
+    observations:[...observations,...records.observations]});
+  return id;
 }

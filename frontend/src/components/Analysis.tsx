@@ -1,4 +1,5 @@
-import {reviewInputs} from "./score";
+import {downloadReport} from "./reportExport";
+import {reviewInputs,scoreFor} from "./score";
 import {ScoreCard} from "./ScoreCard";
 import {ReviewStart} from "./ReviewStart";
 import {FindingDetails} from "./FindingDetails";
@@ -6,8 +7,8 @@ import {useState} from "react";
 import {ArrowRight, ChevronDown, FileDown, Sparkles, TriangleAlert, Layers3, Clock3, ShieldCheck} from "lucide-react";
 import {loadAssessments} from "./assessmentInventory";
 import {loadInventory} from "./targetInventory";
-import {recentReview, riskScore, severities, type Finding} from "./reviewData";
-import {generateReview, sampleRecords, sharedUser} from "./workspaceClient";
+import {saveReview,recentReview, riskScore, severities, type Finding} from "./reviewData";
+import {auditReport,generateReview, sampleRecords, sharedUser} from "./workspaceClient";
 
 type Destination = "Targets"|"Assessments"|"Reconnaissance"|"Vulnerabilities"|"Reports"|"AI Analysis"|"Audit Logs";
 type Props = {initial:string; run:boolean; visit:(page:Destination,id?:string,status?:string,focus?:string,analyze?:boolean,summary?:string)=>void};
@@ -51,6 +52,42 @@ export function Analysis({initial,run,visit}:Props){
   function reset(id:string,preview=false){
     choose(id);setSample(preview);start(preview);fail("");setTab(preview?"All":"Open");search("");limit("");
   }
+  async function prepareAI(id:string,records:Finding[]){
+    setBusy(true);fail("");
+    try {await generateReview(id,JSON.stringify(reviewInputs(id,records)));refreshReview(n=>n+1)}
+    catch(e){fail(e instanceof Error?e.message:"Generation failed.")}
+    finally {setBusy(false)}
+  }
+  async function verify(item:Finding,verdict:"Confirmed"|"Rejected"|"Needs further investigation"){
+    if(busy || sample || !assessment)return;
+    setBusy(true);fail("");
+    try{
+      const note=verdict==="Confirmed"?"I checked the supporting evidence and verified this finding and severity.":
+        verdict==="Rejected"?"I reviewed the evidence and reject this alert as unsupported.":"Further evidence required.";
+      if(verdict==="Confirmed" && (!item.evidence.trim() || item.evidence.includes("Review the original report for evidence.")))throw Error("Supporting evidence required. Open Review finding to record it.");
+      await saveReview(current=>{
+        const prior=current.findings.find(x=>x.id===item.id);
+        if(JSON.stringify(prior)!==JSON.stringify(item))throw Error("Finding changed. Reopen the report.");
+        const review=[item.review,note].filter(Boolean).join("\n");
+        if(review.length>2000)throw Error("Open Review finding to edit the existing long note.");
+        return {findings:current.findings.map(x=>x.id===item.id?{...x,verdict,review}:x)};
+      },"Assessor decision: "+verdict);
+      refreshReview(n=>n+1);
+      const updated=recentReview().data.findings;
+      if(sharedUser() && !scoreFor(assessment.id,updated).pending)await prepareAI(assessment.id,updated);
+    }catch(e){fail(e instanceof Error?e.message:"Could not save decision.")}
+    finally{setBusy(false)}
+  }
+  async function pdf(){
+    if(!assessment || busy || sample)return;
+    setBusy(true);fail("");
+    try{
+      if(sharedUser())await auditReport(assessment.id);
+      else await saveReview(()=>({}),"Requested an assessment report");
+      downloadReport(assessment,findings,"pdf",scoreFor(assessment.id,findings).summary);
+    }catch(e){fail(e instanceof Error?e.message:"Could not prepare PDF.")}
+    finally{setBusy(false)}
+  }
   const metrics=[
     [Layers3,"All findings",findings.length,"All","#95baff"],
     [TriangleAlert,"High & critical",urgent.length,"Urgent","#ff946b"],
@@ -78,26 +115,35 @@ export function Analysis({initial,run,visit}:Props){
     {sample && <p role="status">Sample data only. These results are separate from your saved records.</p>}
     {results ? <section className="launch">
       <div><h3>{assessment.title}</h3>
+        {assessment.inboxDate && <p>Report inbox &middot; Imported {new Date(assessment.inboxDate).toLocaleString()}</p>}
         <p>{assessment.targetUrl} · {findings.length} findings · {observations.length} observations</p>
       </div>
       {!sample && <button className="secondary" disabled={busy} onClick={()=>reset(selected)}>Back to overview</button>}
     </section> : <>
       <ReviewStart preview={()=>reset(selected,true)} targets={inventory.targets} assessments={assessments.records} data={saved.data}
         selected={selected} select={id=>reset(id)}
-        finish={(id,hasData)=>{
+        finish={(id,hasData,automatic)=>{
           if(!hasData){visit("Vulnerabilities",id);return}
           reset(id);setTab("All");start(true);window.scrollTo(0,0);
+          const current=loadAssessments().records.find(a=>a.id===id);
+          const latest=recentReview().data.findings;
+          if(automatic && sharedUser() && current && latest.some(x=>x.assessmentId===id)
+            && current.aiReview?.inputs!==JSON.stringify(reviewInputs(id,latest)))void prepareAI(id,latest);
         }}/>
     </>}
+    {results && assessment && !sample && <section className="tile space-y-3">
+      <h3>{todo.length?"Preliminary report":"Assessment report"}</h3>
+      <p aria-live="polite">{scoreFor(assessment.id,findings).summary}</p>
+      <div className="flex flex-wrap gap-3">
+        {!!todo.length && <button disabled={busy} className="primary" onClick={()=>{setTab("Review");limit("");search("");document.getElementById("queue")?.scrollIntoView()}}>Verify findings ({todo.length})</button>}
+        <button className="secondary" disabled={busy} onClick={pdf}>Download PDF</button>
+      </div>
+      <p className="muted">The PDF lists confirmed issues only. Use Export report to approve and include AI text.</p>
+    </section>}
     {assessment && (results || assessments.records.length===1) && <ScoreCard current={assessment} records={data.findings} all={sample?[]:assessments.records}/>}
     {results && assessment && !sample && <section className="tile ai-block space-y-3">
       <div className="heading"><h3><Sparkles className="inline mr-2"/>AI security review</h3>
-      {sharedUser() && findings.length>0 && <button className="primary" disabled={busy} onClick={async()=>{
-        setBusy(true);fail("");
-        try {await generateReview(assessment.id,inputs);refreshReview(n=>n+1)}
-        catch(e){fail(e instanceof Error?e.message:"Generation failed.")}
-        finally {setBusy(false)}
-      }}>{busy?"Generating review...":review?"Regenerate AI review":"Generate AI review"}</button>}</div>
+      {sharedUser() && findings.length>0 && <button className="primary" disabled={busy} onClick={()=>void prepareAI(assessment.id,findings)}>{busy?"Generating review...":review?"Regenerate AI review":"Generate AI review"}</button>}</div>
       <p className="muted">{!sharedUser()?"Sign in to use AI for a shared assessment.":!findings.length?"Add findings to enable a review.":"Only the score, counts and confirmed open CWE groups go to the configured model. Generation replaces the saved draft."}</p>
       {failure && <p role="alert">{failure}</p>}
       {review && <>
@@ -149,12 +195,21 @@ export function Analysis({initial,run,visit}:Props){
       <input type="search" placeholder="Search findings or owner" aria-label="Search finding priorities" value={query} onChange={e=>search(e.target.value)}/></div>
       <div className="tabs">{["Open","All","Urgent","Review","Fixed"].map(t=><button key={t} aria-pressed={tab===t} onClick={()=>{setTab(t);limit("")}}>{t}</button>)}
         {severity && <button onClick={()=>limit("")}>{severity} ×</button>}</div>
-      {!visible.length && <p className="muted">{findings.length?"No findings match these filters.":"No findings recorded. Add evidence or import an existing report."}</p>}
+      {results && tab==="Review" && !todo.length && !sample && <div className="space-y-3"><p>All decisions saved. Your report is ready.</p><button disabled={busy} className="primary" onClick={pdf}>Download verified report</button></div>}
+      {!visible.length && !(results && tab==="Review" && !todo.length && !sample) && <p className="muted">{findings.length?"No findings match these filters.":"No findings recorded. Add evidence or import an existing report."}</p>}
       {visible.map((item,index)=><details key={item.id} open={results && (sample ? item.id==="sample-sql" : index===0) || undefined} className="result">
         <summary><span className="badge" data-risk={item.severity}>{item.severity}</span><span><b>{item.title}</b><small>{[item.category,item.verdict].filter(Boolean).join(" · ")}</small></span>
           <span>{action(item)}</span><span>{riskScore(item)?riskScore(item)+"/9":"Unrated"}</span><ChevronDown/></summary>
         <div className="detail">
           <FindingDetails item={item} assessment={assessment?.title||assessments.records.find(x=>x.id===item.assessmentId)?.title}/>
+          {results && !sample && todo.includes(item) && <div className="space-y-2">
+            <p>Verify the evidence and severity before confirming. Decisions save immediately.</p>
+            <div className="flex flex-wrap gap-2">
+              <button className="primary" disabled={busy || !item.evidence.trim() || item.evidence.includes("Review the original report for evidence.")} onClick={()=>verify(item,"Confirmed")}>Confirm verified finding</button>
+              <button className="secondary" disabled={busy} onClick={()=>verify(item,"Rejected")}>Reject as unsupported</button>
+              {item.verdict==="Pending review" && <button className="secondary" disabled={busy} onClick={()=>verify(item,"Needs further investigation")}>Needs more evidence</button>}
+            </div>
+          </div>}
           {!sample && <div className="actions"><button className="link" onClick={()=>visit("Vulnerabilities",item.assessmentId,"",item.id)}>Review finding <ArrowRight/></button>
           {item.verdict!=="Rejected" && <button className="link" onClick={()=>visit("AI Analysis",item.assessmentId,"",item.id)}>AI & remediation <ArrowRight/></button>}</div>}
         </div>

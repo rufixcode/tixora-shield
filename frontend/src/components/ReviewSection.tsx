@@ -1,3 +1,4 @@
+import {CodeReview} from "./CodeReview";
 import {ScoreCard} from "./ScoreCard";
 import {areas,scoreFor,reviewInputs} from "./score";
 import {guidanceFor} from "./guidance";
@@ -101,6 +102,8 @@ export function ReviewSection({ verification, section, initialStatus, initialAss
           <p className="text-sm text-amber-300">Create a record on the Assessments page to use this section.</p>
         )}
 
+      {!verification && canSave && section==="Vulnerabilities" && <CodeReview assessments={assessments.records}
+        initial={defaultReport} onSaved={()=>setReview(recentReview())}/>}
       {!verification && canSave && (section === "Reconnaissance" || section === "Vulnerabilities") && (
         <form className={`${panel} space-y-3`} onSubmit={submit(async (form) => {
           const assessment = selectedAssessment(form);

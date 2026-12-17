@@ -1,3 +1,4 @@
+import {reportInbox} from "./reportInbox";
 import { aiStatus, generate, CloudError } from "./localAI";
 import "dotenv/config";
 import path from "node:path";
@@ -94,6 +95,18 @@ app.post("/api/users", async (req, res) => {
   } catch (error) {
     if ((error as {code?: string}).code === "P2002") return res.status(409).json({ error: "Email already registered." });
     throw error;
+  }
+});
+
+app.post("/api/report-inbox", async (req,res)=>{
+  const input=z.object({url:z.string().max(2048),revision:z.number().int().nonnegative()}).safeParse(req.body);
+  if(!input.success)return res.status(400).json({error:"Invalid report request."});
+  const current=await getWorkspace(db);
+  if(input.data.revision!==current.revision)return res.status(409).json({error:"Shared records changed. Refresh the workspace and try again."});
+  try{
+    return res.json(await reportInbox(input.data.url,current.records));
+  }catch{
+    return res.status(422).json({error:"Report pickup paused. Ask the owner to check scope, expiry, file sizes and target matching."});
   }
 });
 

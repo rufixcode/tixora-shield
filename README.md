@@ -1,5 +1,16 @@
 # Tixora Shield
 
+## Deploy and try the guided review
+
+1. Push the reviewed changes to the Shield repository on main. Include scanner/scope.example.json, backend/src/reportInbox.ts and frontend/src/components/CodeReview.tsx. Leave real reports and environment files out of Git.
+2. In the existing Render service tixora-shield, keep the existing database and build commands. The hosted build switches Prisma to PostgreSQL. Local development uses MySQL. For cloud AI set SHIELD_AI_PROVIDER to groq and store a fresh GROQ_API_KEY only on the backend. Revoke any exposed key.
+3. Choose Manual Deploy, then Deploy latest commit. Check the deployment log and open https://tixora-shield.onrender.com/api/health for an API status of ok. Sign in at https://tixora-shield.onrender.com. A successful health response alone does not test database or AI access.
+4. Use Dashboard > Import or create assessment > Add a new website. Enter the approved URL and written approval reference. Confirm scope and select Create assessment. You can skip attachments. If you already have an open assessment, use it instead.
+5. Under Findings, expand Code and configuration review. Select the assessment and review area. Read the control guidance. Optionally open a redacted source or config file locally (500 KB maximum). The browser displays line numbers. File contents are not saved. Use a reference such as a filename, revision and line range, plus a short redacted note. References and notes are shared with your workspace.
+6. Choose Save observation for a neutral record or Flag for verification for a potential issue. Check severity first. This is an assessor-led review. The chosen area supplies a suggested classification, not a diagnosis.
+7. Open Verification, compare the finding to original evidence and confirm, reject or request more evidence. Check the classification and adjust severity where needed. Under Dashboard enter the same URL and choose Prepare report. If the inbox or another assessment takes precedence, select the intended record under Assessments instead.
+8. Check the score and review any AI draft. Use Export report to approve AI wording and download PDF, HTML or JSON. Only confirmed issues enter the findings list. The hosted server cannot read a folder on your laptop. Use manual imports or provision a private server inbox as described below.
+
 ## Recommended Windows startup
 
 From the project root run **.\Start-Shield.cmd local** in PowerShell. The launcher uses the existing MySQL 8.4 binaries installed with Local on this PC. On another Windows PC set SHIELD_MYSQL_BIN to the MySQL 8.4 bin directory. The local option creates a separate MySQL instance on 127.0.0.1 port 33317 and applies migrations. Keep the terminal open. The first run asks you to choose an administrator email and a 12–128 character password. Typing the password shows no characters.
@@ -24,13 +35,28 @@ For the local server, use Start-Shield.cmd at the project root with Node.js and 
 
 The custom score starts at 100 and deducts 25, 12, 5, 1 or 0 per open confirmed Critical, High, Medium, Low or Informational finding, floored at zero. One High, one Medium and three Low deduct 20. Pending reviews make a score provisional. No decisions or pending reviews with no deductions give no rating. A score is neither a safety probability nor proof of test coverage. Same-URL comparisons use current assessment records, not immutable history.
 
+## Automatic report pickup
+
+The shared server supports one approved application per inbox. Pickup runs when a signed-in user selects **Prepare report**. There is no background job or live scan. Existing manual imports and offline records still work.
+
+### One-time setup by the application owner
+
+1. On the backend host, create `scanner/results/inbox` or set `SHIELD_REPORT_INBOX` to an absolute private directory and restart the backend. Keep it outside the web root. Only trusted operators should have write access. A hosted backend needs access to its own protected storage. It cannot see a folder on the reviewer’s PC.
+2. Copy `scanner/scope.example.json` into the inbox as `scope.json`. Replace all example fields with the written approval details. The example is intentionally expired. Use the exact authorized URL, including the scheme and path. List each approved XML address in `assets` or use an empty list for JSON only. Ensure these addresses are within the written boundaries. Exclusions are descriptive. Shield cannot establish ownership. An existing target must already be in scope with the matching approval reference.
+3. Put the approved, redacted exports in that directory as `zap.json`, `nmap.xml` or both. Each file must be nonempty and at most 2,000,000 bytes. Use a single-site ZAP report with a matching site name. Keep the original evidence for assessor verification. Signed-in workspace users can receive the report contents. Never place credentials or sensitive data here.
+4. To replace a batch, move the scope file out temporarily, replace the reports together, remove any unrelated old reports, then restore the correct scope file. The default inbox is excluded from Git. Never commit real reports or approval details.
+
+### Reviewer workflow
+
+Sign in, enter the URL and select **Prepare report**. Shield creates the target and assessment when necessary, imports available records and requests AI review when findings exist. The same file contents for the same URL and approval reopen the saved assessment, preserving verdicts. A changed batch creates a separate assessment. The inbox takes precedence over manual history. Missing inbox reports fall back to saved records. No evidence means unknown security status. Pending alerts require human verification. An XML service record alone is not a vulnerability.
+
 ## Quick review from the dashboard
 
-Enter a website address and choose **View results** to look up saved assessments. This lookup does not scan the site. Missing records mean the security status is unknown. Choose **View sample results** for a fictional review with a pending SQL injection alert. Expand an alert to read its evidence, potential impact and suggested fixes.
+Enter a website address and choose **Prepare report**. Shield selects the matching assessment with evidence by descending completion or start date. Ties use the first saved list entry. Check the displayed assessment title and scope. In shared mode, a missing or outdated AI review is requested automatically for findings. Verify findings inline. After the final inline decision the report updates and the shared AI draft refreshes. Download PDF uses the calculated summary and excludes AI drafts. For new ZAP imports with evidence, compare the saved JSON reference against the original redacted file before confirmation. This lookup does not scan the site. Missing records mean the security status is unknown. Choose **View sample results** for a fictional review with a pending SQL injection alert. Expand an alert to read its evidence, potential impact and suggested fixes.
 
 Select **Import or create assessment**. Choose a saved assessment or start a new one from an approved target. You can attach a saved ZAP JSON report and a saved Nmap XML report together, up to 2 MB each. For a new website, a single-site ZAP export with a site name can prefill the URL. Check it against your written approval. Record the reference and confirm scope once. Use the full target editor for custom boundaries and expiry. Check all files belong to the target, especially XML files with IP addresses.
 
-Select **Import & analyze** to see prioritized results. Imported alerts remain pending until an assessor reviews supporting evidence. Without files, you can create the assessment and enter findings manually. Choose **View results** to reopen saved results. An AI summary generated in results follows you to **Export report** for review.
+Select **Import & analyze** to see prioritized results. Imported alerts remain pending until an assessor reviews supporting evidence. Without files, you can create the assessment and enter findings manually. Choose **Prepare report** to reopen saved results. An AI summary generated in results follows you to **Export report** for review.
 
 ## Manual assessment
 

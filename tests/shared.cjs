@@ -4,6 +4,10 @@ const {randomUUID}=require("node:crypto");
 const {PrismaClient}=require("../backend/node_modules/@prisma/client");
 const {hashPassword}=require("../backend/dist/password");
 if(!process.env.DATABASE_URL?.endsWith("@127.0.0.1:33318/shield")) throw Error("Use isolated local runner");
+const fs=require("node:fs");
+const path=require("node:path");
+const inbox=fs.mkdtempSync(path.join(require("node:os").tmpdir(),"shield-inbox-"));
+process.env.SHIELD_REPORT_INBOX=inbox;
 const db=new PrismaClient();
 const {app}=require("../backend/dist/app");
 const server=app.listen(0,"127.0.0.1",async()=>{
@@ -79,13 +83,20 @@ const server=app.listen(0,"127.0.0.1",async()=>{
         await page.getByText("Analysis results",{exact:true}).waitFor();
         process.env.SHIELD_AI_PROVIDER="groq";
         process.env.GROQ_API_KEY="synthetic";
-        await page.getByText("Generate AI review",{exact:true}).click();
+        await page.getByText("Back to overview",{exact:true}).click();
+        await page.getByLabel("Website address").fill("quick-"+id+".invalid");
+        await page.getByText("Prepare report",{exact:true}).click();
         await page.getByText("Synthetic review",{exact:true}).waitFor();
         await page.getByText("Regenerate AI review",{exact:true}).click();
+        await page.getByText("Regenerate AI review",{exact:true}).waitFor();
+        assert.ok(await page.getByText("Confirm verified finding",{exact:true}).isDisabled());
+        await page.getByText("Reject as unsupported",{exact:true}).click();
+        await page.getByText("100%",{exact:true}).waitFor();
         await page.getByText("Regenerate AI review",{exact:true}).waitFor();
         process.env.SHIELD_AI_PROVIDER="local";
         const stored=(await call("workspace","GET",admin.token)).records.assessments.find(a=>a.targetUrl.includes("quick-"+id));
         assert.equal(stored.aiReview.draft,"Synthetic review");
+        assert.equal(JSON.parse(stored.aiReview.inputs).pending,0);
         await page.getByText("Review for export",{exact:true}).click();
         for(const approved of [false,true]){
           await page.locator("[name=format]").selectOption("json");
@@ -117,6 +128,61 @@ const server=app.listen(0,"127.0.0.1",async()=>{
         await page.getByRole("button",{name:"Download report"}).click();
         const json=JSON.parse(await require("node:fs/promises").readFile(await (await exported).path(),"utf8"));
         assert.equal(json.summary,"Test draft");
+        const approved="https://inbox-"+id+".invalid/";
+        const put=(name,value)=>fs.writeFileSync(path.join(inbox,name),value);
+        const scope={url:approved,owner:"QA",approvedBy:"Test",authorization:"LAB",assets:["192.0.2.7"],expiresOn:"2099-12-31"};
+        put("scope.json",JSON.stringify(scope));
+        put("zap.json",JSON.stringify({site:[{"@name":approved,alerts:[{alert:"Inbox alert",riskcode:"1",cweid:"200"}]}]}));
+        const xml=asset=>'<nmaprun><host><address addr="'+asset+'"/><ports><port portid="443"><state state="open"/></port></ports></host></nmaprun>';
+        put("nmap.xml",xml("192.0.2.8"));
+        const openInbox=async()=>{
+          await page.getByRole("button",{name:"Dashboard",exact:true}).click();
+          await page.getByLabel("Website address").fill(approved);
+          await page.getByText("Prepare report",{exact:true}).click();
+        };
+        await openInbox();
+        await page.getByText(/outside the inbox approval/).waitFor();
+        const inboxRecords=async()=>(await call("workspace","GET",admin.token)).records.assessments.filter(a=>a.targetUrl===approved);
+        assert.equal((await inboxRecords()).length,0);
+        put("nmap.xml",xml(scope.assets[0]));
+        for(let i=0;i<2;i++){
+          await openInbox();
+          await page.getByText("Inbox alert",{exact:true}).first().waitFor();
+          await page.getByText("192.0.2.7",{exact:true}).waitFor();
+          await page.getByText("Test draft",{exact:true}).waitFor();
+          assert.equal((await inboxRecords()).length,1);
+        }
+        put("zap.json",JSON.stringify({site:[{"@name":"https://other.invalid/",alerts:[]}]}));
+        await openInbox();
+        await page.getByText(/Report pickup paused/).waitFor();
+        assert.equal((await inboxRecords()).length,1);
+        put("zap.json",JSON.stringify({site:[{"@name":approved,alerts:[{alert:"Changed inbox alert",riskcode:"2"}]}]}));
+        await openInbox();
+        await page.getByText("Changed inbox alert",{exact:true}).first().waitFor();
+        await page.getByText("Test draft",{exact:true}).waitFor();
+        assert.equal((await inboxRecords()).length,2);
+        put("scope.json",JSON.stringify({...scope,expiresOn:"2000-01-01"}));
+        await openInbox();
+        await page.getByText(/Report pickup paused/).waitFor();
+        await page.getByRole("button",{name:"Findings",exact:true}).click();
+        await page.getByText("Code and configuration review",{exact:true}).click();
+        await page.getByLabel("Assessment to review").selectOption(stored.id);
+        await page.getByLabel("Review area").selectOption({label:"Booking access control"});
+        await page.getByLabel("Local code preview").setInputFiles({name:"booking.ts",mimeType:"text/plain",buffer:Buffer.from("// PRIVATE_FILE_CANARY")});
+        await page.getByText(/PRIVATE_FILE_CANARY/).waitFor();
+        await page.getByLabel("Redacted review note").fill("Synthetic QA note for review");
+        await page.getByText("Flag for verification",{exact:true}).click();
+        await page.getByText(/Saved for verification/).waitFor();
+        await page.getByLabel("File reference").fill("config.ts line 10");
+        await page.getByLabel("Redacted review note").fill("Synthetic observation only");
+        await page.getByText("Save observation",{exact:true}).first().click();
+        await page.getByText(/Observation saved/).waitFor();
+        const checked=(await call("workspace","GET",admin.token)).records;
+        assert.ok(!JSON.stringify(checked).includes("PRIVATE_FILE_CANARY"));
+        assert.ok(checked.observations.some(o=>o.assessmentId===stored.id && o.source==="Code review"));
+        assert.ok(checked.findings.some(f=>f.assessmentId===stored.id && f.verdict==="Pending review" && f.category==="CWE-862" && f.affectedComponent==="booking.ts"));
+        await page.getByRole("button",{name:"Verification",exact:true}).click();
+        await page.getByText("Booking access control review",{exact:true}).first().waitFor();
         await page.getByRole("button",{name:"Settings"}).click();
         await page.getByText("Sign out",{exact:true}).click();
         await page.getByText("Sign in to share records").waitFor();
@@ -126,5 +192,8 @@ const server=app.listen(0,"127.0.0.1",async()=>{
     global.fetch=real;
     console.log("MySQL, roles, sessions, revision conflicts, reports and mock AI passed");
   } catch(err){console.error(err);process.exitCode=1}
-  finally{server.close();await db.$disconnect()}
+  finally{
+    for(const file of ["scope.json","zap.json","nmap.xml"])fs.rmSync(path.join(inbox,file),{force:true});
+    fs.rmdirSync(inbox);
+    server.close();await db.$disconnect()}
 });

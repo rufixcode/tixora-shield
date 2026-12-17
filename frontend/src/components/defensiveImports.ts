@@ -32,16 +32,19 @@ export function importZap(content: string, assessmentId: string): Finding[] {
   const json = JSON.parse(content);
   if (!Array.isArray(json?.site)) throw new Error("Choose a ZAP JSON report containing sites.");
   const findings: Finding[] = [];
-  for (const site of json.site) {
+  for (const [siteIndex,site] of json.site.entries()) {
     if (!Array.isArray(site?.alerts)) continue;
-    for (const alert of site.alerts) {
+    for (const [alertIndex,alert] of site.alerts.entries()) {
       const title = label(alert?.alert ?? alert?.name, 150);
       if (!title) continue;
       const risk = Number(alert.riskcode);
       const severity = Number.isInteger(risk) && risk >= 0 && risk <= 3 ? severities[4 - risk] : "Informational";
       const id = label(alert.pluginid, 20);
       const cwe = label(alert.cweid, 10);
-      const evidence = id && /^\d+$/.test(id) ? `Imported ZAP alert ${id}. Review the original report for evidence.` : "Imported ZAP alert. Review the original report for evidence.";
+      const source=id && /^\d+$/.test(id)?"Imported ZAP alert "+id:"Imported ZAP alert";
+      const index=Array.isArray(alert.instances)?alert.instances.findIndex((instance:{evidence?:unknown})=>label(instance?.evidence,1)!==""):-1;
+      const evidence=index<0?source+". Review the original report for evidence.":
+        source+". Evidence reference in original JSON: site["+siteIndex+"].alerts["+alertIndex+"].instances["+index+"].evidence. Check the original before confirming.";
       findings.push({
         id: crypto.randomUUID(), assessmentId, title, severity, evidence,
         verdict: "Pending review", review: "", remediation: "",
