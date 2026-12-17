@@ -91,7 +91,7 @@ export function ReviewSection({ verification, section, initialStatus, initialAss
   return (
     <div className="space-y-5">
       <header>
-        <h2 className="text-3xl font-semibold tracking-tight">{verification?"Verify findings":section==="Vulnerabilities"?"All findings":section}</h2>
+        <h2 className="text-3xl font-semibold tracking-tight">{verification?"Verification":section}</h2>
       </header>
       {(review.error || assessments.error || message.error) && (
         <p role="alert" className="text-sm text-red-300">{review.error || assessments.error || message.error}</p>
@@ -99,7 +99,7 @@ export function ReviewSection({ verification, section, initialStatus, initialAss
       {message.success && <p role="status" className="text-sm text-emerald-300">{message.success}</p>}
       {!assessments.error && assessments.records.length === 0 &&
         (section === "Reconnaissance" || section === "Vulnerabilities" || section === "Reports") && (
-          <p className="text-sm text-amber-300">No assessments yet. Start from Dashboard or ask the administrator to add evidence under Settings.</p>
+          <p className="text-sm text-amber-300">Create a record on the Assessments page to use this section.</p>
         )}
 
       {!verification && canSave && section==="Vulnerabilities" && <CodeReview assessments={assessments.records}
@@ -238,7 +238,7 @@ export function ReviewSection({ verification, section, initialStatus, initialAss
           )}
           <section className={panel}>
             <h3 className="font-medium">{verification?"Awaiting a decision":"Recorded findings"}</h3>
-            {verification && !queue.some(item=>!assessmentFilter || item.assessmentId===assessmentFilter) && <p>No alerts awaiting verification.</p>}
+            {verification && !queue.length && <p>No alerts awaiting verification.</p>}
             {findings.length === 0 && <p className="mt-2 text-sm text-zinc-400">No findings recorded.</p>}
             <div className="my-4 flex flex-wrap gap-3">
               <input type="search" aria-label="Search findings" placeholder="Search title, assessment or category" className={input + " md:max-w-sm"} value={search} onChange={e => setSearch(e.target.value)} />

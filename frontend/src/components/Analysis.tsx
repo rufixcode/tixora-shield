@@ -8,10 +8,10 @@ import {ArrowRight, ChevronDown, FileDown, Sparkles, TriangleAlert, Layers3, Clo
 import {loadAssessments} from "./assessmentInventory";
 import {loadInventory} from "./targetInventory";
 import {saveReview,recentReview, riskScore, severities, type Finding} from "./reviewData";
-import {inDemo,auditReport,generateReview, sampleRecords, sharedUser} from "./workspaceClient";
+import {auditReport,generateReview, sampleRecords, sharedUser} from "./workspaceClient";
 
-type Destination = "Evidence setup"|"Targets"|"Assessments"|"Reconnaissance"|"Vulnerabilities"|"Reports"|"AI Analysis"|"Audit Logs";
-type Props = {remember:(id:string)=>void;initial:string; run:boolean; visit:(page:Destination,id?:string,status?:string,focus?:string,analyze?:boolean,summary?:string)=>void};
+type Destination = "Targets"|"Assessments"|"Reconnaissance"|"Vulnerabilities"|"Reports"|"AI Analysis"|"Audit Logs";
+type Props = {initial:string; run:boolean; visit:(page:Destination,id?:string,status?:string,focus?:string,analyze?:boolean,summary?:string)=>void};
 const palette=["#ff6886","#ff995e","#f7ce62","#66b5fb","#9b9db5"];
 function rank(a:Finding,b:Finding) {
   return severities.indexOf(a.severity)-severities.indexOf(b.severity) || (riskScore(b)||0)-(riskScore(a)||0);
@@ -25,7 +25,7 @@ function action(x:Finding) {
   return x.assignedTo || "Assign owner";
 }
 
-export function Analysis({initial,run,visit,remember}:Props){
+export function Analysis({initial,run,visit}:Props){
   const inventory=loadInventory(), assessments=loadAssessments(), saved=recentReview();
   const [sample,setSample]=useState(false);
   const [selected,choose]=useState(initial || (assessments.records.length===1?assessments.records[0].id:""));
@@ -120,10 +120,11 @@ export function Analysis({initial,run,visit,remember}:Props){
       </div>
       {!sample && <button className="secondary" disabled={busy} onClick={()=>reset(selected)}>Back to overview</button>}
     </section> : <>
-      <ReviewStart preview={()=>reset(selected,true)} setup={()=>visit("Evidence setup")} assessments={assessments.records} data={saved.data}
+      <ReviewStart preview={()=>reset(selected,true)} targets={inventory.targets} assessments={assessments.records} data={saved.data}
+        selected={selected} select={id=>reset(id)}
         finish={(id,hasData,automatic)=>{
           if(!hasData){visit("Vulnerabilities",id);return}
-          remember(id);reset(id);setTab("All");start(true);window.scrollTo(0,0);
+          reset(id);setTab("All");start(true);window.scrollTo(0,0);
           const current=loadAssessments().records.find(a=>a.id===id);
           const latest=recentReview().data.findings;
           if(automatic && sharedUser() && current && latest.some(x=>x.assessmentId===id)
@@ -133,17 +134,13 @@ export function Analysis({initial,run,visit,remember}:Props){
     {results && assessment && !sample && <section className="tile space-y-3">
       <h3>{todo.length?"Preliminary report":"Assessment report"}</h3>
       <p aria-live="polite">{scoreFor(assessment.id,findings).summary}</p>
-      {!!findings.length && <div>
-        <div className="flex justify-between text-sm"><b>Verification progress</b><span>{findings.length-todo.length} / {findings.length}</span></div>
-        <progress className="w-full" aria-label="Verification progress" max={findings.length} value={findings.length-todo.length}/>
-      </div>}
       <div className="flex flex-wrap gap-3">
         {!!todo.length && <button disabled={busy} className="primary" onClick={()=>{setTab("Review");limit("");search("");document.getElementById("queue")?.scrollIntoView()}}>Verify findings ({todo.length})</button>}
         <button className="secondary" disabled={busy} onClick={pdf}>Download PDF</button>
       </div>
       <p className="muted">The PDF lists confirmed issues only. Use Export report to approve and include AI text.</p>
     </section>}
-    {assessment && (results || inDemo()) && <ScoreCard current={assessment} records={data.findings} all={sample?[]:assessments.records}/>}
+    {assessment && (results || assessments.records.length===1) && <ScoreCard current={assessment} records={data.findings} all={sample?[]:assessments.records}/>}
     {results && assessment && !sample && <section className="tile ai-block space-y-3">
       <div className="heading"><h3><Sparkles className="inline mr-2"/>AI security review</h3>
       {sharedUser() && findings.length>0 && <button className="primary" disabled={busy} onClick={()=>void prepareAI(assessment.id,findings)}>{busy?"Generating review...":review?"Regenerate AI review":"Generate AI review"}</button>}</div>
@@ -160,12 +157,12 @@ export function Analysis({initial,run,visit,remember}:Props){
       <span><b>{confirmed.length}</b> confirmed</span><span><b>{todo.length}</b> awaiting review</span><span><b>{findings.filter(x=>x.verdict==="Rejected").length}</b> rejected</span>
       <span>{!findings.length?"No findings recorded. Security status is unknown.":"Severity describes potential impact. Check the assessor’s decision for each alert."}</span>
     </div>}
-    {!results && !inDemo() ? <section className="tile">
-      <h3>How it works</h3>
+    {!results && !assessments.records.length ? <section className="tile">
+      <h3>Start your first review</h3>
       <div className="mt-4 grid gap-5 md:grid-cols-3">
-        <div><b>1. Start assessment</b><p className="muted mt-2">Shield checks for approved reports and organizes the available evidence.</p></div>
-        <div><b>2. Verify findings</b><p className="muted mt-2">Confirm, reject or defer each alert. Only confirmed open issues deduct points.</p></div>
-        <div><b>3. Download your report</b><p className="muted mt-2">Review the score and recommendations. Approve any AI text before sharing.</p></div>
+        <div><b>1. Import a report</b><p className="muted mt-2">Choose a saved ZAP JSON or Nmap XML file. Shield fills in the website when available.</p></div>
+        <div><b>2. Check the evidence</b><p className="muted mt-2">Open an alert to see what was reported, what could happen and how to fix it.</p></div>
+        <div><b>3. Share the results</b><p className="muted mt-2">Review the findings, then export a report of confirmed issues.</p></div>
       </div>
     </section> : <>
     <div className="metrics">{metrics.map(([Icon,label,count,key,color])=><button key={key} className="tile" aria-pressed={tab===key} onClick={()=>{setTab(key);limit("");search("");document.getElementById("queue")?.scrollIntoView({block:"start"})}}>

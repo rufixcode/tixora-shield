@@ -71,9 +71,7 @@ const server=app.listen(0,"127.0.0.1",async()=>{
         await page.locator("[name=email]").fill(email);
         await page.locator("[name=password]").fill(password);
         await page.locator("button[type=submit]").click();
-        await page.getByText("Start Assessment",{exact:true}).waitFor();
-        await page.getByRole("button",{name:"Settings",exact:true}).click();
-        await page.getByText("Evidence setup",{exact:true}).click();
+        await page.getByText("Import or create assessment",{exact:true}).click();
         const picker=page.getByLabel("Choose assessment for analysis");
         await picker.selectOption("new");
         await page.locator("[name=url]").fill("https://quick-"+id+".invalid");
@@ -87,7 +85,7 @@ const server=app.listen(0,"127.0.0.1",async()=>{
         process.env.GROQ_API_KEY="synthetic";
         await page.getByText("Back to overview",{exact:true}).click();
         await page.getByLabel("Website address").fill("quick-"+id+".invalid");
-        await page.getByText("Start Assessment",{exact:true}).click();
+        await page.getByText("Prepare report",{exact:true}).click();
         await page.getByText("Synthetic review",{exact:true}).waitFor();
         await page.getByText("Regenerate AI review",{exact:true}).click();
         await page.getByText("Regenerate AI review",{exact:true}).waitFor();
@@ -116,7 +114,7 @@ const server=app.listen(0,"127.0.0.1",async()=>{
         await page.getByRole("button",{name:"Targets"}).click();
         await page.getByText("https://"+id+".invalid/",{exact:true}).waitFor();
         await page.getByRole("button",{name:"Dashboard"}).click();
-        await page.getByText("Start Assessment",{exact:true}).waitFor();
+        await page.getByText("Assessment progress",{exact:true}).waitFor();
         await page.getByRole("button",{name:"Reports"}).click();
         await page.locator("[name=assessment]").selectOption(id);
         await page.getByText("Draft from confirmed severity counts").click();
@@ -140,7 +138,7 @@ const server=app.listen(0,"127.0.0.1",async()=>{
         const openInbox=async()=>{
           await page.getByRole("button",{name:"Dashboard",exact:true}).click();
           await page.getByLabel("Website address").fill(approved);
-          await page.getByText("Start Assessment",{exact:true}).click();
+          await page.getByText("Prepare report",{exact:true}).click();
         };
         await openInbox();
         await page.getByText(/outside the inbox approval/).waitFor();
@@ -167,7 +165,6 @@ const server=app.listen(0,"127.0.0.1",async()=>{
         await openInbox();
         await page.getByText(/Report pickup paused/).waitFor();
         await page.getByRole("button",{name:"Findings",exact:true}).click();
-        await page.getByText("All findings",{exact:true}).click();
         await page.getByText("Code and configuration review",{exact:true}).click();
         await page.getByLabel("Assessment to review").selectOption(stored.id);
         await page.getByLabel("Review area").selectOption({label:"Booking access control"});
