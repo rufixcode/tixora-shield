@@ -2,7 +2,7 @@
 
 ## Five-minute walkthrough
 
-1. Select Try demo. Explain the source of the synthetic counts. Open Verification and inspect the sample error message.
+1. Select Try demo. Explain the source of the synthetic counts. Open Findings > Verification and inspect the sample error message.
 2. Record a synthetic review note and choose a verdict. Assign likelihood and impact. Compare the calculated score with your human severity.
 3. Under Findings > AI Analysis, record a remediation note. In shared mode with a configured model, compare the explanation and remediation drafts with the original evidence. Never accept an AI claim automatically.
 4. Under Reports, select the demo assessment. Check the list against the human verdicts. Review the automatic executive summary and export the PDF. Compare the HTML and JSON copies.
